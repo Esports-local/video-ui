@@ -23,6 +23,7 @@ Django 템플릿 위주, 자바스크립트는 최소로.
   - `?tab=lines` 대사·번역 (`/lines`): 영상 시간, 게임 시간, 킬, 받아쓴 원문(ASR 한국어), 조건 A/B/C 영어 번역. `only=unreviewed|edited|translated`
     - 대사 검수 (`/lines/{line_id}/review`): O/X 버튼(검수 여부), "고치기"로 문장 수정, 고친 대사는 ASR 원문과 글자 단위 비교(`<del>`/`<ins>`). 고친 문장으로 번역된다
   - `?tab=screen&tag=` 화면 OCR 구간 (`/screen`)
+  - `?tab=shorts` 숏폼: 경기 이벤트 표(`/events`)에서 장면을 골라 자막(한국어·영어·없음)과 함께 만들기(`POST /shorts`), 만든 숏폼 목록(`/games/{id}/shorts`)과 세로 영상 재생. 렌더 중인 숏폼은 `/shorts/{id}`로 갱신하고 3초마다 새로고침
   - `?tab=json&stage=` 단계 결과 원본 (`/analysis`)
 - `/skills/` 스킬 선택 평가. 탭 `?tab=` results(결과: 정확도·스킬별 재현율 막대와 비교 결과 표시선·틀린 요청) / run(평가 실행·실행 허용) / cases(테스트 요청 추가) / improve(개선 기록). 탭을 바꿔도 batch·compare·skill 유지
   - 비교할 결과 고르기 (`?compare=`): 스킬별 표에 그 결과의 재현율과 차이(%p)
@@ -33,7 +34,7 @@ Django 템플릿 위주, 자바스크립트는 최소로.
   - 틀린 요청 표의 "실제로 한 일"에 스킬 대신 고른 첫 도구와 그 입력(Bash 명령, Read 파일 경로)을 보여 준다
   - 틀린 요청마다 "고칠 방법" (`GET /skills/fixes`): 진단(CLAUDE.md 안내 유무, 다른 레포, 다시 재기 결과)과 수정안 버튼(CLAUDE.md 한 줄 적용·커밋, 설명 수정안 받기·평가). 버튼은 `kind`가 붙은 평가 실행 요청이 된다
   - 틀린 요청 표에서 정답 고치기·빼기 (`POST /skills/cases/{id}`): 이미 돈 결과도 새 정답으로 다시 판정. 파일(`evals/cases`) 반영은 실행기가 한다 ("파일 반영 대기")
-- 할 것: 케이스셋 검수 화면 (`/cases`), 영상 재생(hls)
+- 할 것: 케이스셋 검수 화면 (`/cases`), 세트 영상 재생(hls)
 
 ## 구조
 - api 호출은 `web/api_client.py`에만

@@ -23,6 +23,8 @@ LoL 중계 번역 실험의 화면 (Django 템플릿). [esports-api](https://git
 
 **화면 OCR 구간** (`?tab=screen`): 영역별(팀 킬, KDA, 골드, 타워, 게임 시간, 선수 이름 등)로 같은 값이 이어진 구간. OCR 확신도는 OCR 모델이 그 값을 읽으며 낸 확신 점수의 평균(0~1), 읽은 프레임은 그 구간에서 같은 값을 읽은 프레임 수(1초에 2장씩 봄)
 
+**숏폼** (`?tab=shorts`): 화면 숫자(팀 킬·타워·오브젝트)가 오른 시점을 경기 이벤트로 보여 주고, 고른 장면(최대 5개)을 세로 9:16 숏폼으로 만든다. 자막은 한국어 해설(검수로 고친 문장 우선)·영어 번역·없음. 같은 장면·자막으로 다시 만들면 렌더하지 않고 기존 숏폼을 보여 준다
+
 ![화면 OCR 구간](docs/images/set_screen_ocr.png)
 
 **스킬 선택 평가** (`/skills/`): Claude Code 스킬(`esports-dev`)을 써야 할 때 제대로 부르는지. 탭 결과(정확도, 스킬별 재현율 막대와 비교 결과 표시선, 틀린 요청과 정답 고치기) / 평가 실행 / 테스트 요청 / 개선 기록
@@ -40,6 +42,7 @@ LoL 중계 번역 실험의 화면 (Django 템플릿). [esports-api](https://git
 | `/games/<id>/` | 세트 화면: 경기 정보, 단계 상태(분석 중이면 10초마다 새로고침·중지), 분석 다시 실행, 번역 조건 선택 → 예상 비용 → 번역 시작 |
 | `/games/<id>/?tab=lines` | 대사·번역 (A 대사만 / B + 화면 OCR / C + 영상 프레임), 그 시점 게임 시간·킬. 대사 검수(O/X, 고치기·되돌리기, ASR 원문과 글자 단위 비교), 검수 진행률, 필터 `only=unreviewed\|edited\|translated` |
 | `/games/<id>/?tab=screen&tag=` | 화면 OCR 구간 |
+| `/games/<id>/?tab=shorts` | 숏폼: 경기 이벤트 고르기 → 세로 숏폼 만들기·재생 |
 | `/games/<id>/?tab=json&stage=` | 분석 단계 결과 원본 |
 | `/skills/` | Claude Code 스킬(`esports-dev`) 선택 평가. 탭 `?tab=` results(정확도, 스킬별 재현율·정밀도, `compare=`로 다른 결과와 비교, 틀린 요청 정답 고치기·빼기, 첫 도구 입력) / run(실행기 연결 상태, 평가 실행 허용, 평가 요청: 결과 이름·스킬·전체 또는 틀린 요청만·횟수·모델) / cases(테스트 요청 추가) / improve(설명 개선 시도). 평가는 맥에서 [dev-workflow](https://github.com/Esports-local/dev-workflow)의 실행기가 돌린다 (`dev.sh up` 때 같이 켜지고, 화면에서 실행을 허용해야 가져감) |
 
