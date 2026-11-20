@@ -486,3 +486,13 @@ input[type=radio], input[type=checkbox] { accent-color: var(--gold); }
 .desc b { display: block; font-size: 11px; color: var(--pencil); margin-bottom: 2px; }
 .desc .new { box-shadow: 0 0 0 1px rgba(127, 216, 160, .35); }
 @media (max-width: 860px) { .desc { grid-template-columns: 1fr; } .diag { grid-template-columns: 1fr; } }
+
+/* 숏폼 탭 */
+.short-form h2 { margin: 0; }
+.short-make { display: flex; gap: 8px; align-items: center; }
+.short-head { margin: 28px 0 12px; }
+.short-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+.short-card { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.short-card video, .short-wait { width: 100%; aspect-ratio: 9 / 16; border-radius: 8px; background: #000; display: block; }
+.short-wait { display: flex; align-items: center; justify-content: center; color: var(--gold, #c8aa6e); border: 1px dashed currentColor; }
+.short-card figcaption { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }

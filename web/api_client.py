@@ -53,6 +53,26 @@ def review_line(game_id, line_id, text=None, reviewed=None):
     return _http("POST", f"/games/{game_id}/lines/{line_id}/review", json=body)
 
 
+def get_game_events(game_id, event_type=None):
+    """GET /games/{id}/events — 경기 이벤트(킬·타워·오브젝트) + 숏폼 기본 구간 (14번)"""
+    return _http("GET", f"/games/{game_id}/events", params={"type": event_type} if event_type else {})["events"]
+
+
+def create_short(game_id, event_ids, subtitles="ko"):
+    """POST /games/{id}/shorts — 숏폼 만들기. 같은 요청이면 기존 숏폼 (15번)"""
+    return _http("POST", f"/games/{game_id}/shorts", json={"event_ids": event_ids, "subtitles": subtitles})
+
+
+def list_game_shorts(game_id):
+    """GET /games/{id}/shorts — 세트의 숏폼 목록, 최근순 (16번)"""
+    return _http("GET", f"/games/{game_id}/shorts")["shorts"]
+
+
+def get_short(short_id):
+    """GET /shorts/{id} — 숏폼 상태와 결과. 끝나지 않았으면 api 가 analyzer 상태로 갱신 (17번)"""
+    return _http("GET", f"/shorts/{short_id}")
+
+
 def get_game_screen(game_id, tag=None, min_samples=2):
     """GET /games/{id}/screen — 화면 OCR 구간"""
     params = {"min_samples": min_samples, **({"tag": tag} if tag else {})}

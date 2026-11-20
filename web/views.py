@@ -20,17 +20,20 @@ def _error(request, e):
 
 GAME_STATUS_LABELS = {"pending": "분석 전", "running": "분석 중", "done": "분석 완료", "failed": "실패"}
 STAGE_LABELS = {"preprocess": "전처리", "segments": "화면 전환", "hls": "재생용 변환", "roi_ocr": "화면 OCR",
-                "asr": "받아쓰기", "translate": "번역", "evaluate": "평가"}
+                "asr": "받아쓰기", "translate": "번역", "timeline": "이벤트", "evaluate": "평가"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
 SCREEN_TAGS = [("team_kills", "팀 킬"), ("kda", "KDA"), ("gold", "골드"), ("gold_diff", "골드 차이"),
                ("towers", "타워"), ("game_time", "게임 시간"), ("player_name", "선수 이름"), ("team", "팀")]
 CONDITIONS = [("A", "대사만"), ("B", "+ 화면 OCR"), ("C", "+ 영상 프레임")]
-JSON_STAGES = ["asr", "roi_ocr", "translate", "preprocess"]
-GAME_TABS = [("lines", "대사·번역"), ("screen", "화면 OCR"), ("json", "원본 JSON")]
+JSON_STAGES = ["asr", "roi_ocr", "translate", "timeline", "preprocess"]
+GAME_TABS = [("lines", "대사·번역"), ("screen", "화면 OCR"), ("shorts", "숏폼"), ("json", "원본 JSON")]
+EVENT_LABELS = {"kill": "킬", "tower": "타워", "objective": "오브젝트"}
+SHORT_STATUS_LABELS = {"queued": "대기 중", "rendering": "렌더 중", "done": "완료", "failed": "실패"}
+SUBTITLE_CHOICES = [("ko", "한국어 해설"), ("en", "영어 번역 (조건 B)"), ("none", "자막 없음")]
 LINE_FILTERS = [("", "전체"), ("unreviewed", "미검수 (X)"), ("edited", "고친 대사"), ("translated", "번역한 대사")]
 
 
-RUN_STAGES = [("preprocess", "전처리"), ("roi_ocr", "화면 OCR"), ("asr", "받아쓰기")]
+RUN_STAGES = [("preprocess", "전처리"), ("roi_ocr", "화면 OCR"), ("asr", "받아쓰기"), ("timeline", "이벤트 (화면 OCR 뒤)")]
 # 번역 비용 예상에 쓰는 가정값 (Gemini Flash 등급 가격. 실제 가격과 다를 수 있음)
 PRICE_IN_PER_M, PRICE_OUT_PER_M, OUT_TOKENS_PER_REQUEST = 0.5, 3.0, 120
 
@@ -75,8 +78,15 @@ def game_action(request, game_id):
             api.analyze_game(game_id, ["translate"], request.POST.getlist("conditions"))
         elif action == "cancel":
             api.cancel_game(game_id)
+        elif action == "short":
+            ids = [int(x) for x in request.POST.getlist("event_ids") if x.isdigit()]
+            if not ids:
+                raise ApiError("숏폼에 넣을 이벤트를 하나 이상 고르세요", 400)
+            api.create_short(game_id, ids, request.POST.get("subtitles", "ko"))
+            return redirect(f"/games/{game_id}/?tab=shorts")
     except ApiError as e:
-        return redirect(f"/games/{game_id}/?" + urlencode({"msg": e.message}))
+        tab = {"tab": "shorts"} if action == "short" else {}
+        return redirect(f"/games/{game_id}/?" + urlencode({**tab, "msg": e.message}))
     return redirect("game", game_id=game_id)
 
 
@@ -280,6 +290,8 @@ def game_detail(request, game_id):
             for r in screen["runs"]:
                 r["dur"] = r["end_sec"] - r["start_sec"]
             ctx.update(screen=screen, tag=tag, screen_tags=SCREEN_TAGS)
+        elif tab == "shorts":
+            ctx.update(_shorts_context(game_id))
         else:
             stage = request.GET.get("stage", "asr")
             if stage not in JSON_STAGES:
@@ -289,6 +301,27 @@ def game_detail(request, game_id):
     except ApiError as e:
         ctx["tab_error"], ctx["tab_empty"] = e.message, e.status == 404  # 404 = 아직 그 단계 결과가 없음
     return render(request, "web/game.html", ctx)
+
+
+def _shorts_context(game_id):
+    """숏폼 탭: 이벤트 목록과 숏폼 목록. 끝나지 않은 숏폼은 17번으로 상태를 갱신한다."""
+    shorts = api.list_game_shorts(game_id)
+    shorts = [api.get_short(x["id"]) if x["status"] in ("queued", "rendering") else x for x in shorts]
+    for x in shorts:
+        x["status_label"] = SHORT_STATUS_LABELS.get(x["status"], x["status"])
+    try:
+        events = api.get_game_events(game_id)
+    except ApiError as e:
+        if e.status != 404:
+            raise
+        events = None  # timeline 을 아직 안 돌림
+    for e in events or []:
+        e["label"] = EVENT_LABELS.get(e["type"], e["type"])
+        players = e.get("players") or {}
+        e["who"] = " → ".join(", ".join(players[k]) for k in ("killer", "victims") if players.get(k))
+        e["assists"] = ", ".join(players.get("assists") or [])
+    return {"events": events, "shorts": shorts, "subtitle_choices": SUBTITLE_CHOICES,
+            "shorts_pending": any(x["status"] in ("queued", "rendering") for x in shorts)}
 
 
 # ---------------------------------------------------------------- Claude Code 스킬 사용·선택 평가
