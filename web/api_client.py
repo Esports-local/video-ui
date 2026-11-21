@@ -94,20 +94,15 @@ def create_game(body):
     return _http("POST", "/games", json=body, timeout=60)
 
 
-def analyze_game(game_id, stages, conditions=None):
-    """POST /games/{id}/analyze — 단계 추가 실행 (번역이면 conditions)"""
-    body = {"stages": stages, **({"conditions": conditions} if conditions else {})}
+def analyze_game(game_id, stages):
+    """POST /games/{id}/analyze — 단계 다시 실행"""
+    body = {"stages": stages}
     return _http("POST", f"/games/{game_id}/analyze", json=body, timeout=60)
 
 
 def cancel_game(game_id):
     """POST /games/{id}/cancel"""
     return _http("POST", f"/games/{game_id}/cancel")
-
-
-def estimate_game(game_id, conditions):
-    """GET /games/{id}/estimate — 번역 예상 입력 토큰"""
-    return _http("GET", f"/games/{game_id}/estimate", params={"conditions": ",".join(conditions)}, timeout=120)
 
 
 # ---------------------------------------------------------------- Claude Code 스킬 사용·선택 평가

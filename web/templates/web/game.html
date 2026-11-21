@@ -50,7 +50,7 @@
       <li class="is-{{ s.status }}"><span>{{ s.label }}</span>{% if s.elapsed_sec %}<em class="mono">{{ s.elapsed_sec|floatformat:0 }}초</em>{% endif %}</li>
       {% endfor %}
     </ul>
-    {% if roster %}<span class="stagerow-note">선수 이름은 화면 OCR로 읽은 값</span>{% endif %}
+    {% if roster %}<span class="stagerow-note">선수·챔피언은 op.gg 세트 정보 (없으면 화면 OCR)</span>{% endif %}
   </section>
 
   {% if not running and game.video %}
@@ -63,29 +63,6 @@
       </div>
       <button class="btn small" name="action" value="analyze">실행</button>
     </form>
-    <div class="card">
-      <h2>번역 (Gemini)</h2>
-      {% if "asr" in done_stages %}
-      <form method="get" class="checks">
-        {% for key, label in conditions %}<label><input type="checkbox" name="cond" value="{{ key }}"{% if key in est_conds or not est_conds and key != "C" %} checked{% endif %}> <span class="cond cond-{{ key }}">{{ key }}</span> {{ label }}</label>{% endfor %}
-        <input type="hidden" name="tab" value="{{ tab }}">
-        <button class="btn small ghost" type="submit" name="est" value="1">예상 비용 보기</button>
-      </form>
-      {% if estimate %}
-      <p class="estimate">대사 {{ estimate.lines }}줄 · 요청 <b>{{ estimate.requests }}</b>번 · 입력 약 {{ cost.tokens_in|floatformat:0 }} 토큰 + 출력 약 {{ cost.tokens_out|floatformat:0 }} 토큰
-        → <b>약 {{ cost.usd|floatformat:2 }}달러 ({{ cost.krw|floatformat:0 }}원)</b></p>
-      <p class="dim small">입력은 Gemini로 잰 값({{ estimate.sampled_lines }}줄 표본), 출력·가격은 가정(입력 100만 토큰당 0.5달러, 출력 3달러). 이미 번역한 대사는 빠져요.</p>
-      {% if estimate.requests %}
-      <form method="post" action="{% url 'game_action' game.id %}">{% csrf_token %}
-        {% for c in est_conds %}<input type="hidden" name="conditions" value="{{ c }}">{% endfor %}
-        <button class="btn small" name="action" value="translate">번역 시작 ({{ est_conds|join:"·" }})</button>
-      </form>
-      {% else %}<p class="dim small">번역할 대사가 없어요 (모두 번역됨).</p>{% endif %}
-      {% endif %}
-      {% else %}
-      <p class="dim small">받아쓰기(asr)가 끝나야 번역할 수 있어요.</p>
-      {% endif %}
-    </div>
   </section>
   {% endif %}
 
@@ -104,7 +81,7 @@
     <div class="review-progress">
       <div class="review-count"><span class="dim">검수</span> <b>{{ counts.reviewed }}</b><span class="dim"> / {{ counts.all }}줄</span></div>
       <progress max="{{ counts.all|default:1 }}" value="{{ counts.reviewed }}"></progress>
-      <div class="review-stats dim">고친 대사 <b class="ink">{{ counts.edited }}</b>{% if counts.translated %}<span class="sep"></span>번역 <b class="ink">{{ counts.translated }}</b>{% endif %}</div>
+      <div class="review-stats dim">고친 대사 <b class="ink">{{ counts.edited }}</b></div>
     </div>
     <span class="tabs">
       {% for key, label in line_filters %}<a href="?tab=lines{% if key %}&only={{ key }}{% endif %}"{% if only == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
@@ -114,14 +91,12 @@
     <li><span class="ox is-o">O</span> 검수함</li>
     <li><span class="ox">X</span> 미검수</li>
     <li><del>지운 글자</del> <ins>고친 글자</ins></li>
-    {% for key, label in conditions %}<li><span class="cond cond-{{ key }}">{{ key }}</span> {{ label }}</li>{% endfor %}
-    <li><mark>이름</mark> 경기 정보의 선수·팀</li>
   </ul>
-  <p class="legend-note dim">O/X 를 누르면 검수 상태가 바뀌어요. 고친 대사는 번역할 때 고친 문장으로 번역해요.</p>
+  <p class="legend-note dim">O/X 를 누르면 검수 상태가 바뀌어요. 받아쓴 원문이 맞으면 O, 틀리면 고쳐서 저장하세요. 고친 문장은 숏폼 자막에 쓰여요.</p>
   {% if not lines %}<p class="notice">이 조건에 맞는 대사가 없어요.</p>{% endif %}
   <ol class="line-list">
     {% for line in lines %}
-    <li class="line-item{% if line.rows %} has-tr{% endif %}{% if line.reviewed %} is-reviewed{% endif %}" id="line-{{ line.id }}">
+    <li class="line-item{% if line.reviewed %} is-reviewed{% endif %}" id="line-{{ line.id }}">
       <div class="line-meta mono">
         <span class="line-time">{{ line.start_sec|tc }}</span>
         {% if line.screen.game_time %}<span class="dim" title="게임 시간">게임 {{ line.screen.game_time }}</span>{% endif %}
@@ -148,14 +123,6 @@
             </div>
           </form>
         </details>
-        {% if line.rows %}<div class="line-trs">{% endif %}
-        {% for r in line.rows %}
-        <p class="line-tr{% if r.same_as_a %} is-same{% endif %}">
-          <span class="cond cond-{{ r.key }}" title="{{ r.label }}">{{ r.key }}</span>
-          {% if r.same_as_a %}<span class="dim">A와 같음</span>{% else %}<span>{{ r.html }}</span>{% endif %}
-        </p>
-        {% endfor %}
-        {% if line.rows %}</div>{% endif %}
       </div>
       <form class="line-mark" method="post" action="{% url 'line_review' game.id line.id %}">
         {% csrf_token %}<input type="hidden" name="action" value="mark"><input type="hidden" name="only" value="{{ only }}">

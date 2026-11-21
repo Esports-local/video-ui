@@ -38,7 +38,7 @@
             <dd>
               {% if g.counts %}
               <p class="set-review-head"><span><b>{{ g.counts.reviewed }}</b><span class="dim">/{{ g.counts.all }}줄</span></span>
-                <span class="dim">{% if g.counts.edited %}고친 대사 {{ g.counts.edited }}{% endif %}{% if g.counts.edited and g.counts.translated %} · {% endif %}{% if g.counts.translated %}번역 {{ g.counts.translated }}줄{% endif %}</span></p>
+                <span class="dim">{% if g.counts.edited %}고친 대사 {{ g.counts.edited }}{% endif %}</span></p>
               <div class="set-meter"><span style="width: {{ g.counts.review_pct }}%"></span></div>
               {% else %}<p class="dim">받아쓰기 전</p>{% endif %}
             </dd>

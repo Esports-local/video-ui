@@ -1,6 +1,5 @@
 import difflib
 import json
-import re
 
 from django.shortcuts import redirect, render
 from django.utils.html import escape
@@ -19,33 +18,20 @@ def _error(request, e):
 # ---------------------------------------------------------------- LoL 세트 영상
 
 GAME_STATUS_LABELS = {"pending": "분석 전", "running": "분석 중", "done": "분석 완료", "failed": "실패"}
-STAGE_LABELS = {"preprocess": "전처리", "segments": "화면 전환", "hls": "재생용 변환", "roi_ocr": "화면 OCR",
-                "asr": "받아쓰기", "translate": "번역", "timeline": "이벤트", "evaluate": "평가"}
+STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments": "화면 전환", "hls": "재생용 변환", "roi_ocr": "화면 OCR",
+                "asr": "받아쓰기", "timeline": "이벤트", "evaluate": "평가"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
 SCREEN_TAGS = [("team_kills", "팀 킬"), ("kda", "KDA"), ("gold", "골드"), ("gold_diff", "골드 차이"),
                ("towers", "타워"), ("game_time", "게임 시간"), ("player_name", "선수 이름"), ("team", "팀")]
-CONDITIONS = [("A", "대사만"), ("B", "+ 화면 OCR"), ("C", "+ 영상 프레임")]
-JSON_STAGES = ["asr", "roi_ocr", "translate", "timeline", "preprocess"]
-GAME_TABS = [("lines", "대사·번역"), ("screen", "화면 OCR"), ("shorts", "숏폼"), ("json", "원본 JSON")]
+JSON_STAGES = ["asr", "roi_ocr", "timeline", "preprocess"]
+GAME_TABS = [("lines", "대사 검수"), ("screen", "화면 OCR"), ("shorts", "숏폼"), ("json", "원본 JSON")]
 EVENT_LABELS = {"kill": "킬", "tower": "타워", "objective": "오브젝트"}
 SHORT_STATUS_LABELS = {"queued": "대기 중", "rendering": "렌더 중", "done": "완료", "failed": "실패"}
-SUBTITLE_CHOICES = [("ko", "한국어 해설"), ("en", "영어 번역 (조건 B)"), ("none", "자막 없음")]
-LINE_FILTERS = [("", "전체"), ("unreviewed", "미검수 (X)"), ("edited", "고친 대사"), ("translated", "번역한 대사")]
+SUBTITLE_CHOICES = [("ko", "한국어 해설"), ("none", "자막 없음")]
+LINE_FILTERS = [("", "전체"), ("unreviewed", "미검수 (X)"), ("edited", "고친 대사")]
 
 
-RUN_STAGES = [("preprocess", "전처리"), ("roi_ocr", "화면 OCR"), ("asr", "받아쓰기"), ("timeline", "이벤트 (화면 OCR 뒤)")]
-# 번역 비용 예상에 쓰는 가정값 (Gemini Flash 등급 가격. 실제 가격과 다를 수 있음)
-PRICE_IN_PER_M, PRICE_OUT_PER_M, OUT_TOKENS_PER_REQUEST = 0.5, 3.0, 120
-
-
-def _cost(est):
-    """입력 토큰(측정) + 출력 토큰(가정) → 예상 달러."""
-    tokens_in = sum(est["input_tokens"].values())
-    tokens_out = est["requests"] * OUT_TOKENS_PER_REQUEST
-    usd = tokens_in / 1e6 * PRICE_IN_PER_M + tokens_out / 1e6 * PRICE_OUT_PER_M
-    return {"tokens_in": tokens_in, "tokens_out": tokens_out, "usd": usd, "krw": round(usd * 1400, -1)}
-
-
+RUN_STAGES = [("header", "경기 정보 (op.gg, 경기·세트가 있을 때)"), ("preprocess", "전처리"), ("roi_ocr", "화면 OCR"), ("asr", "받아쓰기"), ("timeline", "이벤트 (화면 OCR 뒤)")]
 def game_new(request):
     error = None
     if request.method == "POST":
@@ -69,13 +55,11 @@ def game_new(request):
 
 @require_POST
 def game_action(request, game_id):
-    """분석 실행 / 번역 실행 / 중지 → 세트 화면으로 돌아간다."""
+    """분석 실행 / 중지 / 숏폼 만들기 → 세트 화면으로 돌아간다."""
     action = request.POST.get("action")
     try:
         if action == "analyze":
             api.analyze_game(game_id, request.POST.getlist("stages"))
-        elif action == "translate":
-            api.analyze_game(game_id, ["translate"], request.POST.getlist("conditions"))
         elif action == "cancel":
             api.cancel_game(game_id)
         elif action == "short":
@@ -103,7 +87,7 @@ def games(request):
 
 
 def _card(g):
-    """세트 카드에 쓸 진행 상황: 단계, 경기 정보, 검수·번역 수, 다음에 할 일.
+    """세트 카드에 쓸 진행 상황: 단계, 경기 정보, 검수 수, 다음에 할 일.
 
     목록 엔드포인트(GET /games)에는 이 값이 없어서 세트마다 상세와 대사를 따로 부른다 (세트 수가 적을 때만 괜찮음).
     """
@@ -125,7 +109,6 @@ def _card(g):
         reviewed = sum(1 for x in lines if (x["review"] or {}).get("reviewed"))
         g["counts"] = {"all": len(lines), "reviewed": reviewed,
                        "edited": sum(1 for x in lines if (x["review"] or {}).get("text")),
-                       "translated": sum(1 for x in lines if x["translations"]),
                        "review_pct": round(reviewed * 100 / len(lines)) if lines else 0}
     # 다음에 할 일 한 줄
     if g["analyze_status"] == "running":
@@ -136,10 +119,8 @@ def _card(g):
         g["next"] = "받아쓰기가 끝나면 검수할 수 있어요"
     elif g["counts"]["reviewed"] < g["counts"]["all"]:
         g["next"] = f"대사 검수 {g['counts']['all'] - g['counts']['reviewed']}줄 남음"
-    elif not g["counts"]["translated"]:
-        g["next"] = "번역을 시작할 수 있어요"
     else:
-        g["next"] = "검수와 번역을 마쳤어요"
+        g["next"] = "검수를 마쳤어요"
 
 
 def _roster(match):
@@ -152,40 +133,6 @@ def _roster(match):
         red = match["red"]["players"].get(role)
         if blue or red:
             rows.append({"role": label, "blue": blue, "red": red})
-    return rows
-
-
-def _known_names(match):
-    """경기 정보의 선수·팀 이름 (번역문에서 형광펜으로 표시할 것)."""
-    if not match:
-        return []
-    names = {match[side].get("team") for side in ("blue", "red")}
-    for side in ("blue", "red"):
-        for p in match[side]["players"].values():
-            names.update({p.get("name"), p.get("champion")})
-    return sorted((n for n in names if n), key=len, reverse=True)
-
-
-def _highlight(text, names):
-    """이름을 <mark> 로 감싼다. 대소문자까지 같을 때만 (on, knight 같은 일반 단어와 구분), 단어 경계 기준."""
-    out = escape(text)
-    if names:
-        pattern = re.compile(r"\b(" + "|".join(re.escape(escape(n)) for n in names) + r")\b")
-        out = pattern.sub(r"<mark>\1</mark>", out)
-    return mark_safe(out)
-
-
-def _translation_rows(line, names):
-    """대사 하나의 [{key, label, html, same_as_a}] (번역이 없으면 빈 목록)."""
-    trs = line.get("translations") or {}
-    base = trs.get("A")
-    rows = []
-    for key, label in CONDITIONS:
-        text = trs.get(key)
-        if text is None:
-            continue
-        rows.append({"key": key, "label": label, "html": _highlight(text, names),
-                     "same_as_a": key != "A" and text == base})
     return rows
 
 
@@ -210,8 +157,6 @@ def _filter_lines(lines, only):
         return [x for x in lines if not (x["review"] or {}).get("reviewed")]
     if only == "edited":
         return [x for x in lines if (x["review"] or {}).get("text")]
-    if only == "translated":
-        return [x for x in lines if x["translations"]]
     return lines
 
 
@@ -250,18 +195,10 @@ def game_detail(request, game_id):
     ctx = {"game": game, "tab": tab, "tabs": GAME_TABS, "roster": _roster(game["match"]),
            "status_label": GAME_STATUS_LABELS.get(game["analyze_status"], game["analyze_status"]),
            "running": game["analyze_status"] == "running", "msg": request.GET.get("msg"),
-           "run_stages": RUN_STAGES, "conditions": CONDITIONS,
+           "run_stages": RUN_STAGES,
            "done_stages": {s["stage"] for s in game["stages"] if s["status"] == "done"}}
     if game["progress"]:
         game["progress"]["label"] = STAGE_LABELS.get(game["progress"]["current_stage"] or "", "준비 중")
-    raw = request.GET.getlist("cond") if "est" in request.GET else request.GET.get("estimate", "").split(",")
-    est_conds = [c for c in ("A", "B", "C") if c in raw]
-    if est_conds and not ctx["running"]:
-        try:
-            est = api.estimate_game(game_id, est_conds)
-            ctx.update(estimate=est, cost=_cost(est), est_conds=est_conds)
-        except ApiError as e:
-            ctx["msg"] = e.message
     try:
         if tab == "lines":
             only = request.GET.get("only", "")
@@ -269,19 +206,16 @@ def game_detail(request, game_id):
                 only = ""
             all_lines = api.get_game_lines(game_id)
             counts = {"all": len(all_lines),
-                      "translated": sum(1 for x in all_lines if x["translations"]),
                       "reviewed": sum(1 for x in all_lines if (x["review"] or {}).get("reviewed")),
                       "edited": sum(1 for x in all_lines if (x["review"] or {}).get("text"))}
             lines = _filter_lines(all_lines, only)
-            names = _known_names(game["match"])
             for line in lines:
-                line["rows"] = _translation_rows(line, names)
                 review = line["review"] or {}
                 line["reviewed"] = bool(review.get("reviewed"))
                 line["fixed"] = review.get("text")
                 if line["fixed"]:
                     line["asr_html"], line["fixed_html"] = _diff(line["text"], line["fixed"])
-            ctx.update(lines=lines, only=only, counts=counts, line_filters=LINE_FILTERS, conditions=CONDITIONS)
+            ctx.update(lines=lines, only=only, counts=counts, line_filters=LINE_FILTERS)
         elif tab == "screen":
             tag = request.GET.get("tag", "team_kills")
             if tag not in dict(SCREEN_TAGS):
