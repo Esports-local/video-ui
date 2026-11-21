@@ -18,12 +18,12 @@ def _error(request, e):
 # ---------------------------------------------------------------- LoL 세트 영상
 
 GAME_STATUS_LABELS = {"pending": "분석 전", "running": "분석 중", "done": "분석 완료", "failed": "실패"}
-STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments": "화면 전환", "hls": "재생용 변환", "roi_ocr": "화면 OCR",
+STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments": "화면 종류", "roi_ocr": "화면 OCR",
                 "asr": "받아쓰기", "timeline": "이벤트", "evaluate": "평가"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
 SCREEN_TAGS = [("team_kills", "팀 킬"), ("kda", "KDA"), ("gold", "골드"), ("gold_diff", "골드 차이"),
                ("towers", "타워"), ("game_time", "게임 시간"), ("player_name", "선수 이름"), ("team", "팀")]
-JSON_STAGES = ["asr", "roi_ocr", "timeline", "preprocess"]
+JSON_STAGES = ["asr", "roi_ocr", "timeline", "segments", "preprocess"]
 GAME_TABS = [("lines", "대사 검수"), ("screen", "화면 OCR"), ("shorts", "숏폼"), ("json", "원본 JSON")]
 EVENT_LABELS = {"kill": "킬", "tower": "타워", "objective": "오브젝트"}
 SHORT_STATUS_LABELS = {"queued": "대기 중", "rendering": "렌더 중", "done": "완료", "failed": "실패"}
@@ -31,7 +31,7 @@ SUBTITLE_CHOICES = [("ko", "한국어 해설"), ("none", "자막 없음")]
 LINE_FILTERS = [("", "전체"), ("unreviewed", "미검수 (X)"), ("edited", "고친 대사")]
 
 
-RUN_STAGES = [("header", "경기 정보 (op.gg, 경기·세트가 있을 때)"), ("preprocess", "전처리"), ("roi_ocr", "화면 OCR"), ("asr", "받아쓰기"), ("timeline", "이벤트 (화면 OCR 뒤)")]
+RUN_STAGES = [("header", "경기 정보 (op.gg, 경기·세트가 있을 때)"), ("preprocess", "전처리"), ("segments", "화면 종류 (경기·하이라이트·쉬는 시간, LCK)"), ("roi_ocr", "화면 OCR"), ("asr", "받아쓰기"), ("timeline", "이벤트 (화면 OCR 뒤)")]
 def game_new(request):
     error = None
     if request.method == "POST":
