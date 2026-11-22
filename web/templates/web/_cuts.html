@@ -1,0 +1,58 @@
+{% load static fmt %}
+{# 컷 탭: segments 단계의 장면 전환이 맞는지 원본 영상으로 확인한다. 화면 구성은 sevenmin_review 스튜디오(플레이어 + 타임라인 + 프레임 줄)를 따랐다 #}
+<div class="toolbar cut-summary">
+  <span class="mono">전환 {{ cut_count }}개 · 장면 {{ segment_count }}개</span>
+  <span class="cut-legend">{% for k, label, n in cut_kinds %}<span class="kchip k-{{ k }}">{{ label }} {{ n }}</span>{% endfor %}</span>
+</div>
+{% if not cuts.video_url %}
+<p class="notice">원본 영상 이름을 몰라 재생할 수 없습니다. 컷 목록만 보입니다 (<code>import_outputs --video</code>로 넣으면 재생됩니다).</p>
+{% endif %}
+<section class="cutstudio" id="cutstudio">
+  <div class="cut-stage">
+    {% if cuts.video_url %}<video id="cut-player" src="{{ cuts.video_url }}" preload="metadata" playsinline></video>{% endif %}
+    <div class="cut-controls">
+      <button type="button" class="btn small ghost" data-act="prev" title="이전 컷 (←)">◀ 컷</button>
+      <button type="button" class="btn small" data-act="toggle" title="재생·정지 (스페이스)">재생</button>
+      <button type="button" class="btn small ghost" data-act="around" title="선택한 컷 앞뒤 2초 재생 (Enter)">컷 앞뒤 재생</button>
+      <button type="button" class="btn small ghost" data-act="next" title="다음 컷 (→)">컷 ▶</button>
+      <button type="button" class="btn small ghost mono" data-act="rate" title="배속 (s)">1×</button>
+      <span class="mono cut-clock" id="cut-clock">-</span>
+      <span class="cut-now" id="cut-now"></span>
+    </div>
+    <p class="dim small cut-keys">← → 컷 이동 · 스페이스 재생 · Enter 컷 앞뒤 재생 · s 배속 · , . 한 프레임 · 타임라인 ⌘/Ctrl+휠 확대, 휠 이동</p>
+  </div>
+  <div class="cut-timeline">
+    <div class="cut-zoom">
+      <button type="button" class="btn small ghost" data-zoom="0">전체</button>
+      <button type="button" class="btn small ghost" data-zoom="120">2분</button>
+      <button type="button" class="btn small ghost" data-zoom="30">30초</button>
+    </div>
+    <div class="tl" id="cut-tl" aria-label="장면 타임라인">
+      <div class="tl-ruler" id="cut-ruler"></div>
+      <div class="tl-track" id="cut-track"></div>
+      <div class="tl-playhead" id="cut-playhead"></div>
+    </div>
+  </div>
+  <ol class="cut-list" id="cut-list" aria-label="장면 전환 목록">
+    {% for c in cut_items %}
+    <li class="cut-item" data-i="{{ c.i }}">
+      <div class="cut-thumbs">
+        <figure class="k-{{ c.before.kind }}"><img data-t="{{ c.before.t }}" alt="전환 앞 {{ c.before.at }}"><figcaption>{{ c.before.label }}</figcaption></figure>
+        <span class="cut-arrow" aria-hidden="true">→</span>
+        <figure class="k-{{ c.after.kind }}"><img data-t="{{ c.after.t }}" alt="전환 뒤 {{ c.after.at }}"><figcaption>{{ c.after.label }}</figcaption></figure>
+      </div>
+      <div class="cut-meta">
+        <strong class="mono">#{{ c.id }}</strong>
+        <span class="mono gold">{{ c.clock }}</span>
+        <span class="kchip is-{{ c.kind }}">{{ c.kind }}{% if c.dur %} {{ c.dur|floatformat:1 }}초{% endif %}</span>
+        {% if c.black %}<span class="kchip">검은 화면</span>{% endif %}
+        <span class="dim small mono">{{ c.start_sec|floatformat:2 }}초{% if c.game_clock %} · 경기 {{ c.game_clock }}{% endif %}</span>
+      </div>
+    </li>
+    {% empty %}
+    <li class="empty">찾은 장면 전환이 없습니다.</li>
+    {% endfor %}
+  </ol>
+</section>
+{{ cuts|json_script:"cuts-data" }}
+<script src="{% static_v 'web/cuts.js' %}" defer></script>

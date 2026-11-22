@@ -21,10 +21,11 @@ GAME_STATUS_LABELS = {"pending": "분석 전", "running": "분석 중", "done": 
 STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments": "화면 종류", "roi_ocr": "화면 OCR",
                 "asr": "받아쓰기", "timeline": "이벤트", "evaluate": "평가"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
-SCREEN_TAGS = [("team_kills", "팀 킬"), ("kda", "KDA"), ("gold", "골드"), ("gold_diff", "골드 차이"),
-               ("towers", "타워"), ("game_time", "게임 시간"), ("player_name", "선수 이름"), ("team", "팀")]
 JSON_STAGES = ["asr", "roi_ocr", "timeline", "segments", "preprocess"]
-GAME_TABS = [("lines", "대사 검수"), ("screen", "화면 OCR"), ("shorts", "숏폼"), ("json", "원본 JSON")]
+GAME_TABS = [("lines", "대사 검수"), ("cuts", "컷"), ("shorts", "숏폼"), ("json", "원본 JSON")]
+# segments 단계의 장면 종류 (analyzer pipeline/screen/rules.py). 없으면 규칙이 없는 레이아웃이라 모름
+CUT_KIND_LABELS = {"live": "경기", "replay": "리플레이", "postgame": "경기 후", "countdown": "카운트다운",
+                   "draft": "밴픽", "break": "쉬는 시간"}
 EVENT_LABELS = {"kill": "킬", "tower": "타워", "objective": "오브젝트"}
 SHORT_STATUS_LABELS = {"queued": "대기 중", "rendering": "렌더 중", "done": "완료", "failed": "실패"}
 SUBTITLE_CHOICES = [("ko", "한국어 해설"), ("none", "자막 없음")]
@@ -216,14 +217,8 @@ def game_detail(request, game_id):
                 if line["fixed"]:
                     line["asr_html"], line["fixed_html"] = _diff(line["text"], line["fixed"])
             ctx.update(lines=lines, only=only, counts=counts, line_filters=LINE_FILTERS)
-        elif tab == "screen":
-            tag = request.GET.get("tag", "team_kills")
-            if tag not in dict(SCREEN_TAGS):
-                tag = "team_kills"
-            screen = api.get_game_screen(game_id, tag=tag)
-            for r in screen["runs"]:
-                r["dur"] = r["end_sec"] - r["start_sec"]
-            ctx.update(screen=screen, tag=tag, screen_tags=SCREEN_TAGS)
+        elif tab == "cuts":
+            ctx.update(_cuts_context(game, api.get_game_analysis(game_id, "segments")["result"]))
         elif tab == "shorts":
             ctx.update(_shorts_context(game_id))
         else:
@@ -235,6 +230,52 @@ def game_detail(request, game_id):
     except ApiError as e:
         ctx["tab_error"], ctx["tab_empty"] = e.message, e.status == 404  # 404 = 아직 그 단계 결과가 없음
     return render(request, "web/game.html", ctx)
+
+
+GRAB_PAD = 0.2  # 전환 앞뒤 프레임을 전환에서 이만큼 떨어져 뜬다 (전환 프레임 자체를 집지 않게)
+
+
+def _mmss(sec):
+    """초 → 15:03.4 (컷 확인은 0.1초 단위가 필요해 tc 필터 대신)"""
+    m, s = divmod(float(sec), 60)
+    return f"{int(m)}:{s:04.1f}"
+
+
+def _cuts_context(game, seg):
+    """컷 탭. 전환 목록은 여기서 만들어 템플릿이 그리고, 타임라인·재생·프레임 뜨기만 web/cuts.js 가 한다."""
+    segments = seg.get("segments") or []
+    transitions = seg.get("transitions") or []
+    lo, hi = (segments[0]["start_sec"], segments[-1]["end_sec"]) if segments else (None, None)
+    before = {s["transition_out"]: s for s in segments if s.get("transition_out") is not None}
+    after = {s["transition_in"]: s for s in segments if s.get("transition_in") is not None}
+
+    def grab_at(x):  # 프레임 뜰 시각: 분석 구간 안으로
+        return round(min(max(x, lo), max(lo, hi - 0.05)), 3) if segments else round(x, 3)
+
+    items = []
+    for i, tr in enumerate(transitions):
+        b, a = before.get(tr["id"]) or {}, after.get(tr["id"]) or {}
+        dur = tr["end_sec"] - tr["start_sec"]
+        items.append({
+            "i": i, "id": tr["id"], "kind": tr["kind"], "black": tr.get("black"),
+            "start_sec": tr["start_sec"], "clock": _mmss(tr["start_sec"]), "dur": dur if dur > 0.05 else None,
+            "game_clock": a.get("game_start"),
+            "before": {"kind": b.get("kind") or "unknown", "label": CUT_KIND_LABELS.get(b.get("kind"), "모름"),
+                       "t": grab_at(tr["start_sec"] - GRAB_PAD), "at": _mmss(tr["start_sec"] - GRAB_PAD)},
+            "after": {"kind": a.get("kind") or "unknown", "label": CUT_KIND_LABELS.get(a.get("kind"), "모름"),
+                      "t": grab_at(tr["end_sec"] + GRAB_PAD), "at": _mmss(tr["end_sec"] + GRAB_PAD)},
+        })
+    kinds = {}
+    for s in segments:
+        k = s.get("kind") or "unknown"
+        kinds[k] = kinds.get(k, 0) + 1
+    # 스크립트에는 타임라인에 필요한 것만
+    data = {"video_url": game.get("video_url"), "range": [lo, hi] if segments and hi > lo else None,
+            "labels": CUT_KIND_LABELS,
+            "segments": [{k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end")} for s in segments],
+            "transitions": [{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind")} for tr in transitions]}
+    return {"cuts": data, "cut_items": items, "cut_count": len(transitions), "segment_count": len(segments),
+            "cut_kinds": [(k, CUT_KIND_LABELS.get(k, "모름"), n) for k, n in kinds.items()]}
 
 
 def _shorts_context(game_id):

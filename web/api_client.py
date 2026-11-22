@@ -73,12 +73,6 @@ def get_short(short_id):
     return _http("GET", f"/shorts/{short_id}")
 
 
-def get_game_screen(game_id, tag=None, min_samples=2):
-    """GET /games/{id}/screen — 화면 OCR 구간"""
-    params = {"min_samples": min_samples, **({"tag": tag} if tag else {})}
-    return _http("GET", f"/games/{game_id}/screen", params=params)
-
-
 def get_game_analysis(game_id, stage):
     """GET /games/{id}/analysis?stage= — 단계 결과 원본"""
     return _http("GET", f"/games/{game_id}/analysis", params={"stage": stage})

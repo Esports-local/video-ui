@@ -483,3 +483,49 @@ input[type=radio], input[type=checkbox] { accent-color: var(--gold); }
 .short-card video, .short-wait { width: 100%; aspect-ratio: 9 / 16; border-radius: 8px; background: #000; display: block; }
 .short-wait { display: flex; align-items: center; justify-content: center; color: var(--gold, #c8aa6e); border: 1px dashed currentColor; }
 .short-card figcaption { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+
+/* ---------------------------------------------------------------- 컷 탭 (templates/web/_cuts.html, cuts.js) */
+/* 장면 종류 색: 진영 색(빨강·파랑)과 겹치지 않는 어두운 범주 색 */
+:root {
+  --k-live: #3E7A5C; --k-replay: #9A7A34; --k-postgame: #6A5A92; --k-draft: #2F6E86;
+  --k-countdown: #56627A; --k-break: #46505F; --k-unknown: #303C4E;
+}
+.k-live { --k: var(--k-live); } .k-replay { --k: var(--k-replay); } .k-postgame { --k: var(--k-postgame); }
+.k-draft { --k: var(--k-draft); } .k-countdown { --k: var(--k-countdown); } .k-break { --k: var(--k-break); }
+.k-unknown { --k: var(--k-unknown); }
+.kchip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--k, var(--line)); color: var(--ink); }
+.cut-legend { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.cutstudio { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); grid-template-areas: "stage list" "tl list"; gap: 14px 18px; align-items: start; }
+.cut-stage { grid-area: stage; }
+.cut-timeline { grid-area: tl; }
+.cut-list { grid-area: list; }
+.cut-stage video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; }
+.cut-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.cut-clock { color: var(--gold); margin-left: 6px; }
+.cut-keys { margin: 6px 0 0; }
+.cut-zoom { display: flex; gap: 6px; margin-bottom: 6px; }
+.tl { position: relative; height: 74px; background: var(--sheet); border-radius: 10px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; cursor: pointer; user-select: none; }
+.tl-ruler { position: absolute; inset: 0 0 auto 0; height: 22px; border-bottom: 1px solid var(--line); }
+.tl-tick { position: absolute; top: 0; height: 22px; padding-left: 4px; border-left: 1px solid var(--rule); font: 11px/22px "IBM Plex Mono", monospace; color: var(--pencil); white-space: nowrap; }
+.tl-track { position: absolute; inset: 30px 0 8px 0; }
+.tl-seg { position: absolute; top: 0; bottom: 0; background: var(--k); opacity: .85; }
+.tl-cut { position: absolute; top: -4px; bottom: -4px; min-width: 2px; margin-left: -1px; background: var(--ink); }
+.tl-cut.is-wipe, .tl-cut.is-dissolve { background: rgba(230, 234, 240, .45); box-shadow: inset 0 0 0 1px var(--ink); }
+.tl-cut.is-sel { background: var(--gold); min-width: 3px; box-shadow: 0 0 0 2px var(--gold-w); }
+.tl-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--gold); pointer-events: none; }
+.cut-list { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 140px); overflow-y: auto; display: grid; gap: 8px; position: sticky; top: 12px; }
+.cut-item { background: var(--sheet); border-radius: 12px; box-shadow: 0 0 0 1px var(--line); padding: 10px; cursor: pointer; }
+.cut-item:hover { box-shadow: 0 0 0 1px var(--rule); }
+.cut-item.is-sel { box-shadow: 0 0 0 2px var(--gold); }
+.cut-thumbs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; }
+.cut-thumbs figure { margin: 0; border-radius: 8px; overflow: hidden; background: #000; box-shadow: 0 0 0 2px var(--k, var(--line)); }
+.cut-thumbs img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--sheet2, #1B2738); }
+.cut-thumbs figcaption { font-size: 11.5px; padding: 2px 6px; background: var(--k, var(--line)); }
+.cut-arrow { color: var(--pencil); }
+.cut-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: 13px; }
+.cut-meta .gold { color: var(--gold); }
+.kchip.is-cut { background: var(--line); } .kchip.is-wipe, .kchip.is-dissolve { background: var(--gold-w); color: var(--gold); }
+@media (max-width: 900px) {
+  .cutstudio { grid-template-columns: 1fr; grid-template-areas: "stage" "tl" "list"; }
+  .cut-list { position: static; max-height: none; }
+}

@@ -72,7 +72,7 @@
 
   {% if tab_error %}
   {% if tab_empty %}
-  <p class="empty">{{ tab_error }}. {% if tab == "screen" %}화면 OCR 단계를 실행하면 여기에 구간이 나옵니다.{% else %}분석 단계를 실행하면 나옵니다.{% endif %}</p>
+  <p class="empty">{{ tab_error }}. 분석 단계를 실행하면 나옵니다.</p>
   {% else %}
   <p class="notice is-error">{{ tab_error }}</p>
   {% endif %}
@@ -132,29 +132,8 @@
     </li>
     {% endfor %}
   </ol>
-  {% elif tab == "screen" %}
-  <div class="toolbar">
-    <span class="tabs">
-      {% for key, label in screen_tags %}<a href="?tab=screen&tag={{ key }}"{% if tag == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
-    </span>
-    <span class="dim">{{ screen.runs|length }}개 구간 · 1초에 {{ screen.sample_fps }}장 · 2장 미만 구간은 뺐어요</span>
-  </div>
-  <table class="table">
-    <thead><tr><th>영역</th><th>값</th><th class="mono">시작</th><th class="mono">끝</th><th class="right">길이</th><th class="right" title="OCR 모델이 이 값을 읽으며 낸 확신 점수의 평균 (0~1, 1에 가까울수록 확실)">OCR 확신도</th><th class="right" title="이 구간에서 같은 값을 읽은 프레임 수 (1초에 {{ screen.sample_fps }}장씩 봄)">읽은 프레임</th></tr></thead>
-    <tbody>
-      {% for r in screen.runs %}
-      <tr>
-        <td class="{% if r.slot|slice:':4' == 'blue' %}side-blue{% elif r.slot|slice:':3' == 'red' %}side-red{% endif %}">{{ r.slot|default:"-" }}</td>
-        <td class="mono"><strong>{{ r.text }}</strong></td>
-        <td class="mono dim">{{ r.start_sec|tc }}</td>
-        <td class="mono dim">{{ r.end_sec|tc }}</td>
-        <td class="right mono">{{ r.dur|floatformat:0 }}초</td>
-        <td class="right mono">{{ r.conf|floatformat:2 }}</td>
-        <td class="right mono">{{ r.samples }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  {% elif tab == "cuts" %}
+  {% include "web/_cuts.html" %}
   {% elif tab == "shorts" %}
   {% if events is None %}
   <p class="empty">경기 이벤트가 아직 없어요. 위 "분석 다시 실행"에서 <b>이벤트</b> 단계를 실행하면 화면 숫자(팀 킬 · 타워 · 오브젝트)가 오른 시점이 여기에 나와요.</p>
