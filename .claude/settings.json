@@ -1,5 +1,14 @@
 {
   "enabledPlugins": {
-    "example-skills@anthropic-agent-skills": true
+    "example-skills@anthropic-agent-skills": true,
+    "esports-dev@esports": true
+  },
+  "extraKnownMarketplaces": {
+    "esports": {
+      "source": {
+        "source": "github",
+        "repo": "Esports-local/dev-workflow"
+      }
+    }
   }
 }
