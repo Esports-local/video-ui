@@ -92,7 +92,7 @@
     <li><span class="ox">X</span> 미검수</li>
     <li><del>지운 글자</del> <ins>고친 글자</ins></li>
   </ul>
-  <p class="legend-note dim">O/X 를 누르면 검수 상태가 바뀌어요. 받아쓴 원문이 맞으면 O, 틀리면 고쳐서 저장하세요. 고친 문장은 숏폼 자막에 쓰여요.</p>
+  <p class="legend-note dim">O/X 를 누르면 검수 상태가 바뀌어요. 받아쓴 원문이 맞으면 O, 틀리면 고쳐서 저장하세요.</p>
   {% if not lines %}<p class="notice">이 조건에 맞는 대사가 없어요.</p>{% endif %}
   <ol class="line-list">
     {% for line in lines %}
@@ -143,7 +143,6 @@
     <div class="toolbar">
       <h2>경기 이벤트 <span class="dim small">{{ events|length }}개 · 화면 숫자가 오른 시점 (LLM 없음)</span></h2>
       <span class="short-make">
-        <select name="subtitles" aria-label="자막">{% for key, label in subtitle_choices %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
         <button class="btn small" name="action" value="short">고른 장면으로 숏폼 만들기</button>
       </span>
     </div>
@@ -164,7 +163,7 @@
         {% endfor %}
       </tbody>
     </table>
-    <p class="dim small">한 번에 5개까지 고를 수 있어요. 겹치는 구간은 합치고, 같은 장면·자막으로 다시 만들면 렌더하지 않고 이미 만든 숏폼을 보여 줘요.</p>
+    <p class="dim small">한 번에 5개까지 고를 수 있어요. 겹치는 구간은 합치고, 같은 장면으로 다시 만들면 렌더하지 않고 이미 만든 숏폼을 보여 줘요.</p>
   </form>
   {% endif %}
   <h2 class="short-head">만든 숏폼 {% if shorts_pending %}<span class="dim small">· 렌더 중, 3초마다 새로고침</span>{% endif %}</h2>

@@ -58,9 +58,9 @@ def get_game_events(game_id, event_type=None):
     return _http("GET", f"/games/{game_id}/events", params={"type": event_type} if event_type else {})["events"]
 
 
-def create_short(game_id, event_ids, subtitles="ko"):
+def create_short(game_id, event_ids):
     """POST /games/{id}/shorts — 숏폼 만들기. 같은 요청이면 기존 숏폼 (15번)"""
-    return _http("POST", f"/games/{game_id}/shorts", json={"event_ids": event_ids, "subtitles": subtitles})
+    return _http("POST", f"/games/{game_id}/shorts", json={"event_ids": event_ids})
 
 
 def list_game_shorts(game_id):

@@ -28,7 +28,6 @@ CUT_KIND_LABELS = {"live": "경기", "replay": "리플레이", "postgame": "경�
                    "draft": "밴픽", "break": "쉬는 시간"}
 EVENT_LABELS = {"kill": "킬", "tower": "타워", "objective": "오브젝트"}
 SHORT_STATUS_LABELS = {"queued": "대기 중", "rendering": "렌더 중", "done": "완료", "failed": "실패"}
-SUBTITLE_CHOICES = [("ko", "한국어 해설"), ("none", "자막 없음")]
 LINE_FILTERS = [("", "전체"), ("unreviewed", "미검수 (X)"), ("edited", "고친 대사")]
 
 
@@ -67,7 +66,7 @@ def game_action(request, game_id):
             ids = [int(x) for x in request.POST.getlist("event_ids") if x.isdigit()]
             if not ids:
                 raise ApiError("숏폼에 넣을 이벤트를 하나 이상 고르세요", 400)
-            api.create_short(game_id, ids, request.POST.get("subtitles", "ko"))
+            api.create_short(game_id, ids)
             return redirect(f"/games/{game_id}/?tab=shorts")
     except ApiError as e:
         tab = {"tab": "shorts"} if action == "short" else {}
@@ -295,7 +294,7 @@ def _shorts_context(game_id):
         players = e.get("players") or {}
         e["who"] = " → ".join(", ".join(players[k]) for k in ("killer", "victims") if players.get(k))
         e["assists"] = ", ".join(players.get("assists") or [])
-    return {"events": events, "shorts": shorts, "subtitle_choices": SUBTITLE_CHOICES,
+    return {"events": events, "shorts": shorts,
             "shorts_pending": any(x["status"] in ("queued", "rendering") for x in shorts)}
 
 
