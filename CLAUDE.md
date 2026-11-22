@@ -21,9 +21,9 @@ Django 템플릿 위주, 자바스크립트는 최소로.
   - 분석 중이면 진행 단계·경과 시간 + 10초마다 새로고침, 중지 (`/cancel`)
   - 분석 다시 실행 (`/analyze`). 번역(조건 A/B/C)은 뺐다
   - `?tab=lines` 대사 검수 (`/lines`): 영상 시간, 게임 시간, 킬, 받아쓴 원문(ASR 한국어). `only=unreviewed|edited`
-    - 대사 검수 (`/lines/{line_id}/review`): O/X 버튼(검수 여부), "고치기"로 문장 수정, 고친 대사는 ASR 원문과 글자 단위 비교(`<del>`/`<ins>`). 고친 문장은 숏폼 한국어 자막에 쓰인다
+    - 대사 검수 (`/lines/{line_id}/review`): O/X 버튼(검수 여부), "고치기"로 문장 수정, 고친 대사는 ASR 원문과 글자 단위 비교(`<del>`/`<ins>`)
   - `?tab=cuts` 컷 (`/analysis?stage=segments` + 2번 `video_url`): 장면 전환이 맞는지 원본 영상으로 확인. sevenmin_review 스튜디오 구성(플레이어 + 타임라인 + 프레임 줄)을 따랐다. 타임라인은 장면 종류 색·전환 표시·재생 위치(⌘/Ctrl+휠 확대), 전환마다 앞뒤 프레임(브라우저가 숨은 video 로 떠서 canvas 에 그림), ←/→ 컷 이동(컷 2초 앞, 자동 재생 안 함)·스페이스·Enter 컷 앞뒤 재생·s 배속·, . 한 프레임. 전환 목록은 템플릿 `_cuts.html`이 그리고(뷰 `_cuts_context`), 타임라인·재생·키·프레임 뜨기만 `web/static/web/cuts.js`. 링크·버튼에 포커스가 있으면 단축키를 건너뛴다
-  - `?tab=shorts` 숏폼: 경기 이벤트 표(`/events`)에서 장면을 골라 자막(한국어·없음)과 함께 만들기(`POST /shorts`), 만든 숏폼 목록(`/games/{id}/shorts`)과 세로 영상 재생. 렌더 중인 숏폼은 `/shorts/{id}`로 갱신하고 3초마다 새로고침
+  - `?tab=shorts` 숏폼: 경기 이벤트 표(`/events`)에서 장면을 골라 만들기(`POST /shorts`, 가운데 9:16 잘라내기, 자막 없음), 만든 숏폼 목록(`/games/{id}/shorts`)과 세로 영상 재생. 렌더 중인 숏폼은 `/shorts/{id}`로 갱신하고 3초마다 새로고침
   - `?tab=json&stage=` 단계 결과 원본 (`/analysis`)
 - `/skills/` 스킬 선택 평가. 탭 `?tab=` results(결과: 정확도·스킬별 재현율 막대와 비교 결과 표시선·틀린 요청) / run(평가 실행·실행 허용) / cases(테스트 요청 추가) / improve(개선 기록). 탭을 바꿔도 batch·compare·skill 유지
   - 비교할 결과 고르기 (`?compare=`): 스킬별 표에 그 결과의 재현율과 차이(%p)
