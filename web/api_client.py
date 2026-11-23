@@ -53,14 +53,17 @@ def review_line(game_id, line_id, text=None, reviewed=None):
     return _http("POST", f"/games/{game_id}/lines/{line_id}/review", json=body)
 
 
-def get_game_events(game_id, event_type=None):
-    """GET /games/{id}/events — 경기 이벤트(킬·타워·오브젝트) + 숏폼 기본 구간 (14번)"""
-    return _http("GET", f"/games/{game_id}/events", params={"type": event_type} if event_type else {})["events"]
+def get_game_events(game_id, **filters):
+    """GET /games/{id}/events — 경기 이벤트(킬·타워·오브젝트, 해설 기준 클립) + 추천 장면 scenes (14번).
+    filters: type · player · killer · team · tag · q(요청 글, analyzer LLM 이 조건으로 바꿈).
+    {"events": [...], "scenes": [...], "query"?: {text, filter, title, note, error}}"""
+    return _http("GET", f"/games/{game_id}/events", params={k: v for k, v in filters.items() if v})
 
 
-def create_short(game_id, event_ids):
-    """POST /games/{id}/shorts — 숏폼 만들기. 같은 요청이면 기존 숏폼 (15번)"""
-    return _http("POST", f"/games/{game_id}/shorts", json={"event_ids": event_ids})
+def create_short(game_id, segments, title="", event_ids=None):
+    """POST /games/{id}/shorts — 구간 목록으로 숏폼 만들기. 같은 요청이면 기존 숏폼 (15번)"""
+    return _http("POST", f"/games/{game_id}/shorts",
+                 json={"segments": segments, "title": title, "event_ids": event_ids or []})
 
 
 def list_game_shorts(game_id):

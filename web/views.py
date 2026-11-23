@@ -19,19 +19,18 @@ def _error(request, e):
 
 GAME_STATUS_LABELS = {"pending": "분석 전", "running": "분석 중", "done": "분석 완료", "failed": "실패"}
 STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments": "화면 종류", "roi_ocr": "화면 OCR",
-                "asr": "받아쓰기", "timeline": "이벤트", "evaluate": "평가"}
+                "asr": "받아쓰기", "timeline": "이벤트", "context": "바디", "shorts": "숏폼 후보", "evaluate": "평가"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
 JSON_STAGES = ["asr", "roi_ocr", "timeline", "segments", "preprocess"]
 GAME_TABS = [("lines", "대사 검수"), ("cuts", "컷"), ("shorts", "숏폼"), ("json", "원본 JSON")]
 # segments 단계의 장면 종류 (analyzer pipeline/screen/rules.py). 없으면 규칙이 없는 레이아웃이라 모름
 CUT_KIND_LABELS = {"live": "경기", "replay": "리플레이", "postgame": "경기 후", "countdown": "카운트다운",
                    "draft": "밴픽", "break": "쉬는 시간"}
-EVENT_LABELS = {"kill": "킬", "tower": "타워", "objective": "오브젝트"}
 SHORT_STATUS_LABELS = {"queued": "대기 중", "rendering": "렌더 중", "done": "완료", "failed": "실패"}
 LINE_FILTERS = [("", "전체"), ("unreviewed", "미검수 (X)"), ("edited", "고친 대사")]
 
 
-RUN_STAGES = [("header", "경기 정보 (op.gg, 경기·세트가 있을 때)"), ("preprocess", "전처리"), ("segments", "화면 종류 (경기·하이라이트·쉬는 시간, LCK)"), ("roi_ocr", "화면 OCR"), ("asr", "받아쓰기"), ("timeline", "이벤트 (화면 OCR 뒤)")]
+RUN_STAGES = [("header", "경기 정보 (op.gg, 경기·세트가 있을 때)"), ("preprocess", "전처리"), ("segments", "화면 종류 (경기·하이라이트·쉬는 시간, LCK)"), ("roi_ocr", "화면 OCR"), ("asr", "받아쓰기"), ("timeline", "이벤트 (op.gg, 화면 OCR 뒤)"), ("context", "바디 (이벤트 뒤)"), ("shorts", "숏폼 후보 (받아쓰기·바디 뒤)")]
 def game_new(request):
     error = None
     if request.method == "POST":
@@ -63,10 +62,10 @@ def game_action(request, game_id):
         elif action == "cancel":
             api.cancel_game(game_id)
         elif action == "short":
-            ids = [int(x) for x in request.POST.getlist("event_ids") if x.isdigit()]
-            if not ids:
-                raise ApiError("숏폼에 넣을 이벤트를 하나 이상 고르세요", 400)
-            api.create_short(game_id, ids)
+            segments, ids = _short_segments(request.POST)
+            if not segments:
+                raise ApiError("숏폼에 넣을 장면을 하나 이상 고르세요", 400)
+            api.create_short(game_id, segments, request.POST.get("title", "").strip(), ids)
             return redirect(f"/games/{game_id}/?tab=shorts")
     except ApiError as e:
         tab = {"tab": "shorts"} if action == "short" else {}
@@ -219,7 +218,7 @@ def game_detail(request, game_id):
         elif tab == "cuts":
             ctx.update(_cuts_context(game, api.get_game_analysis(game_id, "segments")["result"]))
         elif tab == "shorts":
-            ctx.update(_shorts_context(game_id))
+            ctx.update(_shorts_context(game_id, game, request.GET))
         else:
             stage = request.GET.get("stage", "asr")
             if stage not in JSON_STAGES:
@@ -277,25 +276,111 @@ def _cuts_context(game, seg):
             "cut_kinds": [(k, CUT_KIND_LABELS.get(k, "모름"), n) for k, n in kinds.items()]}
 
 
-def _shorts_context(game_id):
-    """숏폼 탭: 이벤트 목록과 숏폼 목록. 끝나지 않은 숏폼은 17번으로 상태를 갱신한다."""
+AREA_LABELS = {"top_lane": "탑", "mid_lane": "미드", "bot_lane": "바텀", "river": "강", "blue_jungle": "블루 정글",
+               "red_jungle": "레드 정글", "dragon_pit": "용 둥지", "baron_pit": "바론 둥지", "blue_base": "블루 기지",
+               "red_base": "레드 기지"}
+OBJECT_LABELS = {"grubs": "유충", "herald": "전령", "baron": "바론", "elder": "장로", "atakhan": "아타칸", "dragon": "용"}
+DRAKE_LABELS = {"water": "바다", "fire": "화염", "earth": "대지", "air": "바람", "hextech": "마법공학", "chemtech": "화학공학"}
+TAG_LABELS = {"first_blood": "퍼스트 블러드", "multikill": "연속 킬", "teamfight": "한타"}
+SHORT_FILTERS = ("killer", "type", "team", "tag")
+
+
+def _short_segments(post) -> tuple[list[dict], list[int]]:
+    """숏폼 폼 → (구간 목록, 이벤트 번호). 값은 "시작~끝" 또는 "이벤트|시작~끝|리플레이 시작~끝"."""
+    def span(text):
+        a, _, b = (text or "").partition("~")
+        try:
+            return {"start_sec": float(a), "end_sec": float(b)}
+        except ValueError:
+            return None
+    segments, ids = [], []
+    for v in post.getlist("seg_full" if post.get("full") == "1" else "seg"):
+        if (s := span(v)):
+            segments.append(s)
+    with_replay = post.get("with_replay") == "1"
+    for v in post.getlist("clip"):
+        eid, clip, replay = (v.split("|") + ["", "", ""])[:3]
+        if (s := span(clip)):
+            segments.append(s)
+            ids += [int(eid)] if eid.isdigit() else []
+        if with_replay and (r := span(replay)) and r not in segments:
+            segments.append(r)
+    return segments, ids
+
+
+def _who_label(w):
+    return f"{w.get('name') or w.get('slot')} ({w['champion']})" if w and w.get("champion") else (w or {}).get("name") or ""
+
+
+def _event_label(e):
+    if e["type"] == "kill":
+        return "킬"
+    if e["type"] == "tower":
+        return "타워"
+    kind, _, drake = (e.get("subtype") or "").partition(":")
+    return f"{DRAKE_LABELS.get(drake, '')} 용".strip() if kind == "dragon" else OBJECT_LABELS.get(kind, "오브젝트")
+
+
+def _decorate(e):
+    e["label"] = _event_label(e)
+    if isinstance(e.get("killer"), dict):  # shorts 단계 결과 (선수 정보 붙음)
+        victims = ", ".join(_who_label(w) for w in e.get("victims") or [])
+        e["who"] = " → ".join(x for x in (_who_label(e["killer"]), victims) if x)
+        e["assists_label"] = ", ".join((w or {}).get("name") or "" for w in e.get("assists") or [])
+    else:  # 예전 timeline 이벤트
+        players = e.get("players") or {}
+        e["who"] = " → ".join(", ".join(players[k]) for k in ("killer", "victims") if players.get(k))
+        e["assists_label"] = ", ".join(players.get("assists") or [])
+    e["area_label"] = AREA_LABELS.get(e.get("area") or "", "")
+    e["tag_labels"] = [TAG_LABELS.get(t, t) for t in e.get("tags") or []]
+    return e
+
+
+def _shorts_context(game_id, game, query):
+    """숏폼 탭: 추천 장면, 조건으로 고른 이벤트 클립, 만든 숏폼. 끝나지 않은 숏폼은 17번으로 상태를 갱신한다."""
     shorts = api.list_game_shorts(game_id)
     shorts = [api.get_short(x["id"]) if x["status"] in ("queued", "rendering") else x for x in shorts]
     for x in shorts:
         x["status_label"] = SHORT_STATUS_LABELS.get(x["status"], x["status"])
+    filters = {k: (query.get(k) or "").strip() for k in SHORT_FILTERS}
+    q = (query.get("q") or "").strip()
     try:
-        events = api.get_game_events(game_id)
+        body = api.get_game_events(game_id, q=q)
     except ApiError as e:
         if e.status != 404:
             raise
-        events = None  # timeline 을 아직 안 돌림
-    for e in events or []:
-        e["label"] = EVENT_LABELS.get(e["type"], e["type"])
-        players = e.get("players") or {}
-        e["who"] = " → ".join(", ".join(players[k]) for k in ("killer", "victims") if players.get(k))
-        e["assists"] = ", ".join(players.get("assists") or [])
-    return {"events": events, "shorts": shorts,
-            "shorts_pending": any(x["status"] in ("queued", "rendering") for x in shorts)}
+        body = None  # 이벤트 단계를 아직 안 돌림
+    ctx = {"shorts": shorts, "shorts_pending": any(x["status"] in ("queued", "rendering") for x in shorts),
+           "events": None, "short_filters": filters, "preview_url": game.get("video_url"), "short_q": q}
+    if body is None:
+        return ctx
+    parsed = body.get("query")
+    if parsed:  # 요청 글을 LLM 이 조건으로 바꾼 것 → 비어 있는 선택칸을 채운다 (직접 고른 값이 먼저)
+        for k, v in (parsed.get("filter") or {}).items():
+            if k in filters and not filters[k]:
+                filters[k] = v
+        ctx["short_query"] = parsed
+    events = [_decorate(e) for e in body["events"]]
+    killers = {}
+    for e in events:
+        k = e.get("killer")
+        if isinstance(k, dict) and k.get("slot"):
+            killers[k["slot"]] = _who_label(k)
+    picked = [e for e in events
+              if (not filters["killer"] or (isinstance(e.get("killer"), dict) and e["killer"].get("slot") == filters["killer"]))
+              and (not filters["type"] or e["type"] == filters["type"])
+              and (not filters["team"] or e.get("team") == filters["team"])
+              and (not filters["tag"] or filters["tag"] in (e.get("tags") or []))]
+    by_id = {e["id"]: e for e in events}
+    for s in body.get("scenes") or []:
+        s["events"] = [by_id.get(x["id"], _decorate(x)) for x in s["events"]]
+    title = (parsed or {}).get("title") or (f"{killers[filters['killer']].split(' (')[0]} 킬 모음"
+                                             if filters["killer"] in killers else "")
+    ctx.update(events=events, picked=picked, scenes=body.get("scenes") or [],
+               killer_options=sorted(killers.items(), key=lambda kv: kv[0]), tag_options=list(TAG_LABELS.items()),
+               event_type_options=[("kill", "킬"), ("objective", "오브젝트"), ("tower", "타워")],
+               compile_title=title, has_replay=any(e.get("replay") for e in picked))
+    return ctx
 
 
 # ---------------------------------------------------------------- Claude Code 스킬 사용·선택 평가

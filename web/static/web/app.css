@@ -529,3 +529,24 @@ input[type=radio], input[type=checkbox] { accent-color: var(--gold); }
   .cutstudio { grid-template-columns: 1fr; grid-template-areas: "stage" "tl" "list"; }
   .cut-list { position: static; max-height: none; }
 }
+
+/* 숏폼 탭: 미리보기 · 추천 장면 · 조건으로 만들기 */
+.short-preview { position: sticky; top: 64px; z-index: 4; display: flex; gap: 14px; align-items: center; }
+.short-preview video { width: min(480px, 100%); aspect-ratio: 16 / 9; border-radius: 8px; background: #000; }
+.scene-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.scene-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--sheet2); }
+.scene-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.scene-events { margin: 6px 0; padding-left: 18px; font-size: 13px; color: var(--ink2); }
+.scene-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.title-input { font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); border: 1.5px solid var(--rule); border-radius: 10px; padding: 6px 10px; min-width: 0; flex: 0 1 220px; }
+.title-input:focus { border-color: var(--blue); outline: none; }
+.short-filter { margin-bottom: 12px; }
+.short-filter select, .short-filter input { font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); border: 1.5px solid var(--rule); border-radius: 10px; padding: 6px 10px; }
+.short-filter input:disabled { opacity: .55; }
+.pill { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 999px; background: var(--gold-w); color: var(--gold); }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 640px) { .short-preview { position: static; flex-direction: column; align-items: stretch; } .title-input { flex: 1 1 100%; } }
+.rank { color: var(--gold); }
+.scene-reason { margin: 4px 0 0; font-size: 13px; color: var(--ink2); }
+.wide-note { flex: 1 1 100%; margin: 0; }

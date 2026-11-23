@@ -136,35 +136,130 @@
   {% include "web/_cuts.html" %}
   {% elif tab == "shorts" %}
   {% if events is None %}
-  <p class="empty">경기 이벤트가 아직 없어요. 위 "분석 다시 실행"에서 <b>이벤트</b> 단계를 실행하면 화면 숫자(팀 킬 · 타워 · 오브젝트)가 오른 시점이 여기에 나와요.</p>
+  <p class="empty">경기 이벤트가 아직 없어요. 위 "분석 다시 실행"에서 <b>이벤트</b> · <b>바디</b> · <b>숏폼 후보</b> 단계를 실행하면 여기에 나와요.</p>
   {% else %}
-  <form method="post" action="{% url 'game_action' game.id %}" class="card short-form">
-    {% csrf_token %}
-    <div class="toolbar">
-      <h2>경기 이벤트 <span class="dim small">{{ events|length }}개 · 화면 숫자가 오른 시점 (LLM 없음)</span></h2>
-      <span class="short-make">
-        <button class="btn small" name="action" value="short">고른 장면으로 숏폼 만들기</button>
-      </span>
-    </div>
-    <table class="table">
-      <thead><tr><th></th><th>종류</th><th class="mono">영상</th><th class="mono">게임</th><th>진영</th><th>선수 (킬 → 데스)</th><th>어시스트</th><th class="mono">숏폼 구간</th></tr></thead>
-      <tbody>
-        {% for e in events %}
-        <tr>
-          <td><input type="checkbox" name="event_ids" value="{{ e.id }}" aria-label="{{ e.game_time|default:'' }} {{ e.label }} 고르기"></td>
-          <td><strong>{{ e.label }}</strong> <span class="dim mono">{{ e.value_before }}→{{ e.value_after }}</span></td>
-          <td class="mono dim">{{ e.end_sec|tc }}</td>
-          <td class="mono">{{ e.game_time|default:"-" }}</td>
-          <td class="side-{{ e.team }}">{{ e.team_name|default:e.team }}</td>
-          <td>{{ e.who|default:"-" }}</td>
-          <td class="dim">{{ e.assists|default:"-" }}</td>
-          <td class="mono dim">{{ e.clip.start_sec|tc }} ~ {{ e.clip.end_sec|tc }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <p class="dim small">한 번에 5개까지 고를 수 있어요. 겹치는 구간은 합치고, 같은 장면으로 다시 만들면 렌더하지 않고 이미 만든 숏폼을 보여 줘요.</p>
-  </form>
+  {% if preview_url %}
+  <div class="card short-preview">
+    <video id="short-player" src="{{ preview_url }}" preload="metadata" playsinline controls></video>
+    <p class="dim small" id="short-player-note">미리보기를 누르면 원본 영상의 그 구간만 재생해요 (렌더 안 함).</p>
+  </div>
+  {% endif %}
+
+  <section class="card">
+    <div class="toolbar"><h2>추천 장면 <span class="dim small">{{ scenes|length }}개 · 해설로 묶은 장면 중 킬·오브젝트가 있는 것, 순위·제목·자를 위치는 LLM (코드가 검사)</span></h2></div>
+    {% if not scenes %}<p class="empty">추천 장면이 없어요. "숏폼 후보" 단계를 실행했는지 확인하세요.</p>{% endif %}
+    <ol class="scene-list">
+      {% for s in scenes %}
+      <li class="scene-item">
+        <form method="post" action="{% url 'game_action' game.id %}">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="short">
+          <input type="hidden" name="seg" value="{% if s.clip %}{{ s.clip.start_sec }}~{{ s.clip.end_sec }}{% else %}{{ s.start_sec }}~{{ s.end_sec }}{% endif %}">
+          <input type="hidden" name="seg_full" value="{{ s.start_sec }}~{{ s.end_sec }}">
+          {% for e in s.events %}<input type="hidden" name="event_ids" value="{{ e.id }}">{% endfor %}
+          <div class="scene-head">
+            {% if s.rank %}<b class="rank">{{ s.rank }}위</b>{% endif %}
+            <b class="mono">{{ s.id }}</b>
+            {% if s.clip %}<span class="mono">{{ s.clip.start_sec|tc }} ~ {{ s.clip.end_sec|tc }}</span>
+            <span class="dim">자른 구간 · 장면 전체 {{ s.start_sec|tc }} ~ {{ s.end_sec|tc }} ({{ s.duration_sec|floatformat:0 }}초)</span>
+            {% else %}<span class="mono">{{ s.start_sec|tc }} ~ {{ s.end_sec|tc }}</span>
+            <span class="dim">{{ s.duration_sec|floatformat:0 }}초 · 컷 {{ s.cuts|length }}개</span>{% endif %}
+            {% if s.source %}<span class="pill">{% if s.source == "llm" %}LLM{% elif s.source == "llm+fixed" %}LLM · 코드가 고침{% else %}규칙{% endif %}</span>{% endif %}
+          </div>
+          {% if s.reason %}<p class="scene-reason">{{ s.reason }}</p>{% endif %}
+          {% for w in s.warnings %}<p class="side-red small">⚠ {{ w }}</p>{% endfor %}
+          <ul class="scene-events">
+            {% for e in s.events %}<li><span class="mono">{{ e.game_time|default:"-" }}</span> <b class="side-{{ e.team }}">{{ e.label }}</b> {{ e.who }}{% for t in e.tag_labels %} <span class="pill">{{ t }}</span>{% endfor %}</li>{% endfor %}
+          </ul>
+          <div class="scene-actions">
+            <label class="sr-only" for="title-{{ s.id }}">제목</label>
+            <input id="title-{{ s.id }}" name="title" value="{{ s.title }}" maxlength="30" class="title-input" list="titles-{{ s.id }}">
+            {% if s.titles %}<datalist id="titles-{{ s.id }}">{% for t in s.titles %}<option value="{{ t }}">{% endfor %}</datalist>{% endif %}
+            {% if s.clip %}<label class="check"><input type="checkbox" name="full" value="1"> 장면 전체로</label>{% endif %}
+            {% if preview_url %}<button type="button" class="btn small ghost" data-preview="{% if s.clip %}{{ s.clip.start_sec }}~{{ s.clip.end_sec }}{% else %}{{ s.start_sec }}~{{ s.end_sec }}{% endif %}">미리보기</button>{% endif %}
+            <button class="btn small">만들기</button>
+          </div>
+        </form>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  <section class="card">
+    <div class="toolbar"><h2>조건으로 만들기 <span class="dim small">고른 이벤트의 클립(해설 소리 기준 구간)을 이어 붙여요</span></h2></div>
+    <form method="get" class="field-grid short-filter">
+      <input type="hidden" name="tab" value="shorts">
+      <label class="wide">요청 <input type="text" name="q" value="{{ short_q }}" maxlength="200" placeholder="예: 룰러 킬 모음, 한화생명 퍼스트 블러드 (LLM 이 아래 조건을 채워요)"></label>
+      {% if short_query %}<p class="small wide-note">{% if short_query.error %}<span class="side-red">요청을 해석하지 못했어요: {{ short_query.error }}</span>{% else %}<span class="dim">해석한 조건으로 골랐어요. 아래에서 고칠 수 있어요.</span>{% if short_query.note %} <span class="side-red">{{ short_query.note }}</span>{% endif %}{% endif %}</p>{% endif %}
+      <label>킬한 선수
+        <select name="killer"><option value="">전체</option>{% for slot, label in killer_options %}<option value="{{ slot }}"{% if short_filters.killer == slot %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+      <label>종류
+        <select name="type"><option value="">전체</option>{% for v, l in event_type_options %}<option value="{{ v }}"{% if short_filters.type == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      </label>
+      <label>팀
+        <select name="team"><option value="">전체</option><option value="blue"{% if short_filters.team == "blue" %} selected{% endif %}>블루</option><option value="red"{% if short_filters.team == "red" %} selected{% endif %}>레드</option></select>
+      </label>
+      <label>태그
+        <select name="tag"><option value="">전체</option>{% for v, l in tag_options %}<option value="{{ v }}"{% if short_filters.tag == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      </label>
+      <button class="btn small ghost">적용</button>
+    </form>
+    <form method="post" action="{% url 'game_action' game.id %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="short">
+      <table class="table">
+        <thead><tr><th></th><th class="mono">게임</th><th>종류</th><th>선수 (킬 → 데스)</th><th>도움</th><th>위치</th><th class="mono">클립</th><th>화면</th><th></th></tr></thead>
+        <tbody>
+          {% for e in picked %}
+          <tr>
+            <td><input type="checkbox" name="clip" value="{{ e.id }}|{{ e.clip.start_sec }}~{{ e.clip.end_sec }}|{% if e.replay %}{{ e.replay.start_sec }}~{{ e.replay.end_sec }}{% endif %}" checked aria-label="{{ e.game_time|default:'' }} {{ e.label }} 넣기"></td>
+            <td class="mono">{{ e.game_time|default:"-" }}</td>
+            <td><b class="side-{{ e.team }}">{{ e.label }}</b>{% for t in e.tag_labels %} <span class="pill">{{ t }}</span>{% endfor %}</td>
+            <td>{{ e.who|default:"-" }}</td>
+            <td class="dim">{{ e.assists_label|default:"-" }}</td>
+            <td class="dim">{{ e.area_label|default:"-" }}</td>
+            <td class="mono dim">{{ e.clip.start_sec|tc }} ~ {{ e.clip.end_sec|tc }}</td>
+            <td class="dim small">{% if e.on_screen and e.on_screen != "live" %}<span class="side-red">{{ e.on_screen }}</span>{% else %}live{% endif %}{% if e.replay %} · 리플레이 있음{% endif %}</td>
+            <td>{% if preview_url %}<button type="button" class="btn small ghost" data-preview="{{ e.clip.start_sec }}~{{ e.clip.end_sec }}">미리보기</button>{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="9" class="empty">조건에 맞는 이벤트가 없어요.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if picked %}
+      <div class="scene-actions">
+        {% if has_replay %}<label class="check"><input type="checkbox" name="with_replay" value="1"> 뒤따르는 리플레이 붙이기</label>{% endif %}
+        <label class="sr-only" for="compile-title">제목</label>
+        <input id="compile-title" name="title" value="{{ compile_title }}" placeholder="제목" maxlength="30" class="title-input">
+        <button class="btn small">고른 클립으로 만들기</button>
+      </div>
+      <p class="dim small">겹치는 구간은 합치고, 같은 구간·제목으로 다시 만들면 렌더하지 않고 이미 만든 숏폼을 보여 줘요. 길이 제한은 없어요.</p>
+      {% endif %}
+    </form>
+  </section>
+  {% if preview_url %}
+  <script>
+  (() => {
+    const player = document.getElementById("short-player");
+    const note = document.getElementById("short-player-note");
+    let stopAt = null;
+    const tc = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+    document.querySelectorAll("[data-preview]").forEach(btn => btn.addEventListener("click", () => {
+      const [a, b] = btn.dataset.preview.split("~").map(Number);
+      stopAt = b;
+      player.currentTime = a;
+      player.play();
+      note.textContent = `미리보기 ${tc(a)} ~ ${tc(b)} (${Math.round(b - a)}초)`;
+      player.scrollIntoView({block: "nearest", behavior: "smooth"});
+    }));
+    player.addEventListener("timeupdate", () => {
+      if (stopAt !== null && player.currentTime >= stopAt) { player.pause(); stopAt = null; }
+    });
+  })();
+  </script>
+  {% endif %}
   {% endif %}
   <h2 class="short-head">만든 숏폼 {% if shorts_pending %}<span class="dim small">· 렌더 중, 3초마다 새로고침</span>{% endif %}</h2>
   {% if not shorts %}<p class="empty">아직 만든 숏폼이 없어요.</p>{% endif %}
@@ -174,7 +269,8 @@
       {% if x.video_url %}<video src="{{ x.video_url }}#t=0.5" controls preload="metadata" playsinline></video>
       {% else %}<div class="short-wait">{{ x.status_label }}</div>{% endif %}
       <figcaption>
-        <span><b>{{ x.status_label }}</b> · <span class="mono">{{ x.duration_sec|floatformat:0 }}초</span> · 이벤트 {{ x.event_ids|join:", " }}</span>
+        <span><b>{{ x.title|default:"(제목 없음)" }}</b></span>
+        <span>{{ x.status_label }} · <span class="mono">{{ x.duration_sec|floatformat:0 }}초</span>{% if x.event_ids %} · 이벤트 {{ x.event_ids|join:", " }}{% endif %}</span>
         <span class="dim small">{% if x.render_sec %}렌더 {{ x.render_sec|floatformat:1 }}초 · {% endif %}시도 {{ x.attempts }}번{% if x.video_url %} · <a href="{{ x.video_url }}" download>mp4</a>{% endif %}</span>
         {% if x.error %}<span class="side-red small">{{ x.error }}</span>{% endif %}
       </figcaption>
