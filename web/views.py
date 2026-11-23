@@ -1,6 +1,7 @@
 import difflib
 import json
 
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.html import escape
 from django.utils.http import urlencode
@@ -216,7 +217,8 @@ def game_detail(request, game_id):
                     line["asr_html"], line["fixed_html"] = _diff(line["text"], line["fixed"])
             ctx.update(lines=lines, only=only, counts=counts, line_filters=LINE_FILTERS)
         elif tab == "cuts":
-            ctx.update(_cuts_context(game, api.get_game_analysis(game_id, "segments")["result"]))
+            ctx.update(_cuts_context(game, api.get_game_analysis(game_id, "segments")["result"],
+                                     api.get_cut_reviews(game_id)))
         elif tab == "shorts":
             ctx.update(_shorts_context(game_id, game, request.GET))
         else:
@@ -239,8 +241,24 @@ def _mmss(sec):
     return f"{int(m)}:{s:04.1f}"
 
 
-def _cuts_context(game, seg):
-    """컷 탭. 전환 목록은 여기서 만들어 템플릿이 그리고, 타임라인·재생·프레임 뜨기만 web/cuts.js 가 한다."""
+TRANSITION_LABELS = {"cut": "컷", "dissolve": "디졸브", "wipe": "와이프"}
+
+
+@require_POST
+def cut_review(request, game_id, transition_id):
+    """컷 탭에서 전환 하나를 통과·불통으로 (cuts.js 가 fetch 로 부른다, 화면을 다시 읽지 않음)."""
+    verdict = request.POST.get("verdict") or None
+    if verdict not in (None, "pass", "fail"):
+        return JsonResponse({"error": "verdict 는 pass · fail · 빈 값"}, status=400)
+    try:
+        return JsonResponse(api.review_cut(game_id, transition_id, verdict))
+    except ApiError as e:
+        return JsonResponse({"error": e.message}, status=e.status or 502)
+
+
+def _cuts_context(game, seg, cut_reviews=None):
+    """컷 탭. 전환 목록은 여기서 만들어 템플릿이 그리고, 타임라인·재생·프레임 뜨기·검수 버튼은 web/cuts.js 가 한다."""
+    verdicts = {r["transition_id"]: r["verdict"] for r in (cut_reviews or {}).get("reviews", [])}
     segments = seg.get("segments") or []
     transitions = seg.get("transitions") or []
     lo, hi = (segments[0]["start_sec"], segments[-1]["end_sec"]) if segments else (None, None)
@@ -255,7 +273,8 @@ def _cuts_context(game, seg):
         b, a = before.get(tr["id"]) or {}, after.get(tr["id"]) or {}
         dur = tr["end_sec"] - tr["start_sec"]
         items.append({
-            "i": i, "id": tr["id"], "kind": tr["kind"], "black": tr.get("black"),
+            "i": i, "id": tr["id"], "kind": tr["kind"], "kind_label": TRANSITION_LABELS.get(tr["kind"], tr["kind"]),
+            "black": tr.get("black"), "verdict": verdicts.get(tr["id"]),
             "start_sec": tr["start_sec"], "clock": _mmss(tr["start_sec"]), "dur": dur if dur > 0.05 else None,
             "game_clock": a.get("game_start"),
             "before": {"kind": b.get("kind") or "unknown", "label": CUT_KIND_LABELS.get(b.get("kind"), "모름"),
@@ -271,9 +290,18 @@ def _cuts_context(game, seg):
     data = {"video_url": game.get("video_url"), "range": [lo, hi] if segments and hi > lo else None,
             "labels": CUT_KIND_LABELS,
             "segments": [{k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end")} for s in segments],
-            "transitions": [{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind")} for tr in transitions]}
+            "transitions": [{**{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind")},
+                             "verdict": verdicts.get(tr["id"])} for tr in transitions],
+            "review_url": f"/games/{game['id']}/cuts/0/review/"}  # 0 자리에 전환 id
+    tkinds = {}
+    for tr in transitions:
+        tkinds[tr["kind"]] = tkinds.get(tr["kind"], 0) + 1
+    summary = (cut_reviews or {}).get("summary") or {"total": len(transitions), "pass": 0, "fail": 0,
+                                                      "unchecked": len(transitions)}
     return {"cuts": data, "cut_items": items, "cut_count": len(transitions), "segment_count": len(segments),
-            "cut_kinds": [(k, CUT_KIND_LABELS.get(k, "모름"), n) for k, n in kinds.items()]}
+            "cut_kinds": [(k, CUT_KIND_LABELS.get(k, "모름"), n) for k, n in kinds.items()],
+            "transition_kinds": [(k, TRANSITION_LABELS.get(k, k), n) for k, n in tkinds.items()],
+            "cut_summary": summary}
 
 
 AREA_LABELS = {"top_lane": "탑", "mid_lane": "미드", "bot_lane": "바텀", "river": "강", "blue_jungle": "블루 정글",

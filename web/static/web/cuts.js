@@ -75,7 +75,7 @@
       if (tr.end_sec < a || tr.start_sec > b) return;
       const l = pct(tr.start_sec);
       const w = Math.max(0, pct(tr.end_sec) - l);
-      html += `<div class="tl-cut is-${esc(tr.kind)}${i === sel ? " is-sel" : ""}" data-i="${i}" `
+      html += `<div class="tl-cut is-${esc(tr.kind)}${tr.verdict === "fail" ? " v-fail" : ""}${i === sel ? " is-sel" : ""}" data-i="${i}" `
         + `style="left:${l}%;width:${w}%" title="#${tr.id} ${esc(tr.kind)} ${mmss(tr.start_sec)}"></div>`;
     });
     track.innerHTML = html;
@@ -133,7 +133,9 @@
   }));
 
   // ------------------------------------------------------------ 전환 목록 (템플릿이 그린 li)
-  items.forEach((li) => li.addEventListener("click", () => select(Number(li.dataset.i))));
+  items.forEach((li) => li.addEventListener("click", (e) => {
+    if (!e.target.closest(".vbtn")) select(Number(li.dataset.i));  // 검수 버튼은 선택·이동 없이
+  }));
 
   function select(i, { move = true } = {}) {
     if (!trans.length) return;
@@ -238,11 +240,75 @@
     const acts = {
       ArrowLeft: () => step(-1), ArrowRight: () => step(1), Space: toggle, Enter: playAround,
       KeyS: cycleRate, Comma: () => nudge(-FRAME), Period: () => nudge(FRAME),
+      Digit1: () => judgeSel("pass"), Digit2: () => judgeSel("fail"), Digit0: () => judgeSel(null),
     };
     const act = acts[e.code];
     if (!act) return;
     e.preventDefault();
     act();
+  });
+
+  // ------------------------------------------------------------ 검수 (통과 · 불통) — ui 가 api 20번으로 저장
+  const csrf = (document.querySelector("#cutstudio input[name=csrfmiddlewaretoken], .cut-review-bar input[name=csrfmiddlewaretoken]") || {}).value;
+  const summaryEl = document.getElementById("cut-review-summary");
+  let filter = "";
+
+  function applyFilter() {
+    items.forEach((li) => {
+      const v = li.dataset.verdict || "";
+      li.hidden = filter === "unchecked" ? v !== "" : filter === "fail" ? v !== "fail" : false;
+    });
+  }
+
+  function paint(i, verdict) {
+    trans[i].verdict = verdict;
+    const li = items[i];
+    li.dataset.verdict = verdict || "";
+    li.classList.toggle("is-pass", verdict === "pass");
+    li.classList.toggle("is-fail", verdict === "fail");
+    li.querySelectorAll(".vbtn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.verdict === verdict)));
+    renderTimeline();
+    applyFilter();
+  }
+
+  async function judge(i, verdict) {
+    const tr = trans[i];
+    const prev = tr.verdict || null;
+    paint(i, verdict);  // 먼저 그리고, 실패하면 되돌린다
+    try {
+      const body = new URLSearchParams({ verdict: verdict || "" });
+      const r = await fetch(data.review_url.replace("/cuts/0/", `/cuts/${tr.id}/`),
+        { method: "POST", body, headers: { "X-CSRFToken": csrf || "" }, credentials: "same-origin" });
+      const res = await r.json();
+      if (!r.ok) throw new Error(res.error || r.status);
+      const s = res.summary;
+      summaryEl.innerHTML = `검수 ${s.pass + s.fail}/${s.total} · <span class="v-pass">통과 ${s.pass}</span> · `
+        + `<span class="v-fail">불통 ${s.fail}</span>`;
+    } catch (err) {
+      paint(i, prev);
+      nowLabel.textContent = `검수 저장 실패: ${err.message}`;
+    }
+  }
+
+  function judgeSel(verdict) {
+    if (sel < 0) return;
+    judge(sel, verdict);
+    if (verdict && sel < trans.length - 1) select(sel + 1);
+  }
+
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest(".vbtn");
+    if (!b) return;
+    e.stopPropagation();
+    const i = Number(b.closest(".cut-item").dataset.i);
+    judge(i, b.getAttribute("aria-pressed") === "true" ? null : b.dataset.verdict);  // 같은 버튼을 다시 누르면 지움
+  });
+  document.getElementById("cut-filter").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-filter]");
+    if (!b) return;
+    filter = b.dataset.filter;
+    document.querySelectorAll("#cut-filter button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    applyFilter();
   });
 
   // ------------------------------------------------------------ 전환 앞뒤 프레임

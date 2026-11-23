@@ -167,3 +167,13 @@ def list_improve_tries(skill=None):
 def set_eval_runner(enabled):
     """POST /skills/evals/runner — 평가 실행 허용 켜기·끄기 (맥의 실행기가 요청을 가져갈지)"""
     return _http("POST", "/skills/evals/runner", json={"enabled": bool(enabled)})
+
+
+def get_cut_reviews(game_id):
+    """GET /games/{id}/cuts/reviews — 장면 전환 검수 {reviews: [{transition_id, verdict}], summary} (19번)"""
+    return _http("GET", f"/games/{game_id}/cuts/reviews")
+
+
+def review_cut(game_id, transition_id, verdict):
+    """POST /games/{id}/cuts/{transition_id}/review — 통과(pass)·불통(fail) 저장, None 이면 지움 (20번)"""
+    return _http("POST", f"/games/{game_id}/cuts/{transition_id}/review", json={"verdict": verdict})

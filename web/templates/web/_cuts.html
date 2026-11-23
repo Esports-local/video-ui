@@ -2,7 +2,18 @@
 {# 컷 탭: segments 단계의 장면 전환이 맞는지 원본 영상으로 확인한다. 화면 구성은 sevenmin_review 스튜디오(플레이어 + 타임라인 + 프레임 줄)를 따랐다 #}
 <div class="toolbar cut-summary">
   <span class="mono">전환 {{ cut_count }}개 · 장면 {{ segment_count }}개</span>
+  <span class="cut-legend">{% for k, label, n in transition_kinds %}<span class="kchip is-{{ k }}">{{ label }} {{ n }}</span>{% endfor %}</span>
   <span class="cut-legend">{% for k, label, n in cut_kinds %}<span class="kchip k-{{ k }}">{{ label }} {{ n }}</span>{% endfor %}</span>
+</div>
+<div class="toolbar cut-review-bar">
+  <span id="cut-review-summary" class="mono">검수 {{ cut_summary.pass|add:cut_summary.fail }}/{{ cut_summary.total }} · <span class="v-pass">통과 {{ cut_summary.pass }}</span> · <span class="v-fail">불통 {{ cut_summary.fail }}</span></span>
+  <span class="tabs" id="cut-filter">
+    <button type="button" data-filter="" aria-pressed="true">전체</button>
+    <button type="button" data-filter="unchecked" aria-pressed="false">미검수</button>
+    <button type="button" data-filter="fail" aria-pressed="false">불통</button>
+  </span>
+  <span class="dim small">선택한 전환: 1 통과 · 2 불통 · 0 지우기 (누르면 다음 전환으로)</span>
+  {% csrf_token %}
 </div>
 {% if not cuts.video_url %}
 <p class="notice">원본 영상 이름을 몰라 재생할 수 없습니다. 컷 목록만 보입니다 (<code>import_outputs --video</code>로 넣으면 재생됩니다).</p>
@@ -35,7 +46,7 @@
   </div>
   <ol class="cut-list" id="cut-list" aria-label="장면 전환 목록">
     {% for c in cut_items %}
-    <li class="cut-item" data-i="{{ c.i }}">
+    <li class="cut-item{% if c.verdict %} is-{{ c.verdict }}{% endif %}" data-i="{{ c.i }}" data-id="{{ c.id }}" data-verdict="{{ c.verdict|default:'' }}">
       <div class="cut-thumbs">
         <figure class="k-{{ c.before.kind }}"><img data-t="{{ c.before.t }}" alt="전환 앞 {{ c.before.at }}"><figcaption>{{ c.before.label }}</figcaption></figure>
         <span class="cut-arrow" aria-hidden="true">→</span>
@@ -44,9 +55,13 @@
       <div class="cut-meta">
         <strong class="mono">#{{ c.id }}</strong>
         <span class="mono gold">{{ c.clock }}</span>
-        <span class="kchip is-{{ c.kind }}">{{ c.kind }}{% if c.dur %} {{ c.dur|floatformat:1 }}초{% endif %}</span>
+        <span class="kchip is-{{ c.kind }}">{{ c.kind_label }}{% if c.dur %} {{ c.dur|floatformat:1 }}초{% endif %}</span>
         {% if c.black %}<span class="kchip">검은 화면</span>{% endif %}
         <span class="dim small mono">{{ c.start_sec|floatformat:2 }}초{% if c.game_clock %} · 경기 {{ c.game_clock }}{% endif %}</span>
+        <span class="cut-verdict">
+          <button type="button" class="vbtn v-pass" data-verdict="pass" aria-pressed="{% if c.verdict == 'pass' %}true{% else %}false{% endif %}">통과</button>
+          <button type="button" class="vbtn v-fail" data-verdict="fail" aria-pressed="{% if c.verdict == 'fail' %}true{% else %}false{% endif %}">불통</button>
+        </span>
       </div>
     </li>
     {% empty %}

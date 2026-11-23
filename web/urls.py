@@ -10,4 +10,5 @@ urlpatterns = [
     path("games/<int:game_id>/", views.game_detail, name="game"),
     path("games/<int:game_id>/action/", views.game_action, name="game_action"),
     path("games/<int:game_id>/lines/<int:line_id>/review/", views.line_review, name="line_review"),
+    path("games/<int:game_id>/cuts/<int:transition_id>/review/", views.cut_review, name="cut_review"),
 ]
