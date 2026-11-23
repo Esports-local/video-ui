@@ -345,7 +345,7 @@ def _shorts_context(game_id, game, query):
     filters = {k: (query.get(k) or "").strip() for k in SHORT_FILTERS}
     q = (query.get("q") or "").strip()
     try:
-        body = api.get_game_events(game_id, q=q)
+        body = api.get_game_events(game_id)
     except ApiError as e:
         if e.status != 404:
             raise
@@ -354,7 +354,7 @@ def _shorts_context(game_id, game, query):
            "events": None, "short_filters": filters, "preview_url": game.get("video_url"), "short_q": q}
     if body is None:
         return ctx
-    parsed = body.get("query")
+    parsed = api.parse_short_query(game_id, q) if q else None
     if parsed:  # 요청 글을 LLM 이 조건으로 바꾼 것 → 비어 있는 선택칸을 채운다 (직접 고른 값이 먼저)
         for k, v in (parsed.get("filter") or {}).items():
             if k in filters and not filters[k]:

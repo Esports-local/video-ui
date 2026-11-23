@@ -53,11 +53,15 @@ def review_line(game_id, line_id, text=None, reviewed=None):
     return _http("POST", f"/games/{game_id}/lines/{line_id}/review", json=body)
 
 
-def get_game_events(game_id, **filters):
-    """GET /games/{id}/events — 경기 이벤트(킬·타워·오브젝트, 해설 기준 클립) + 추천 장면 scenes (14번).
-    filters: type · player · killer · team · tag · q(요청 글, analyzer LLM 이 조건으로 바꿈).
-    {"events": [...], "scenes": [...], "query"?: {text, filter, title, note, error}}"""
-    return _http("GET", f"/games/{game_id}/events", params={k: v for k, v in filters.items() if v})
+def get_game_events(game_id):
+    """GET /games/{id}/events — 경기 이벤트(킬·타워·오브젝트, 해설 기준 클립) + 추천 장면 (14번).
+    {"events": [...], "scenes": [...]}. 조건으로 거르기는 ui 가 한다"""
+    return _http("GET", f"/games/{game_id}/events")
+
+
+def parse_short_query(game_id, text):
+    """POST /games/{id}/shorts/query — 모음 요청 글 → 조건 (18번, LLM). {text, filter, title, note, error}"""
+    return _http("POST", f"/games/{game_id}/shorts/query", json={"text": text})
 
 
 def create_short(game_id, segments, title="", event_ids=None):
