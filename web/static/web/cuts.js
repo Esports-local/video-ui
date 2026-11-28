@@ -2,7 +2,9 @@
 //
 // 구성은 sevenmin_review 스튜디오를 따랐다 — 플레이어 + 시간축 타임라인(장면 종류 색, 전환 표시, 재생 위치) +
 // 전환마다 앞뒤 프레임. 이동은 자동 재생하지 않고 재생은 스페이스로, 배속은 s.
-// 전환 목록은 템플릿이 그린다. 이 스크립트는 타임라인·재생·키·프레임 뜨기만 한다.
+// 전환 목록은 템플릿이 그린다. 이 스크립트는 타임라인·재생·키·프레임 뜨기와 검수·수정 저장을 한다.
+// 수정(fix)은 통과·불통과 따로 저장된다: 재생 위치로 옮기기(m), 종류(k), 전환 아님(x), 재생 위치에 추가(a).
+// 고친 컷은 "숏폼에 반영"(context · shorts 다시 실행)을 눌러야 숏폼 후보에 들어간다.
 // 프레임은 서버가 아니라 브라우저가 뜬다: 숨은 video 를 전환 앞뒤로 옮겨 canvas 에 그린다
 // (analyzer 가 ui 출처에 Access-Control-Allow-Origin 을 붙여서 canvas 가 오염되지 않는다).
 (() => {
@@ -11,6 +13,10 @@
   const studio = document.getElementById("cutstudio");
   const segs = data.segments || [];
   const trans = data.transitions || [];
+  const added = data.added || [];          // 사람이 추가한 전환 {id, start_sec, end_sec, kind}
+  const KINDS = ["cut", "dissolve", "wipe"];
+  const KIND_KO = { cut: "컷", dissolve: "디졸브", wipe: "와이프" };
+  const pos = (tr) => (tr.fix && !tr.fix.removed ? tr.fix : tr);   // 고쳤으면 고친 시각·종류
   if (!data.range) {  // 장면이 없거나 길이가 0
     studio.querySelectorAll(".cut-stage, .cut-timeline").forEach((el) => { el.hidden = true; });
     return;
@@ -72,11 +78,21 @@
         + `title="${esc(kindLabel(s.kind))} ${mmss(s.start_sec)}~${mmss(s.end_sec)}"></div>`;
     }
     trans.forEach((tr, i) => {
-      if (tr.end_sec < a || tr.start_sec > b) return;
-      const l = pct(tr.start_sec);
-      const w = Math.max(0, pct(tr.end_sec) - l);
-      html += `<div class="tl-cut is-${esc(tr.kind)}${tr.verdict === "fail" ? " v-fail" : ""}${i === sel ? " is-sel" : ""}" data-i="${i}" `
-        + `style="left:${l}%;width:${w}%" title="#${tr.id} ${esc(tr.kind)} ${mmss(tr.start_sec)}"></div>`;
+      const p = pos(tr);
+      if (Math.max(p.end_sec, tr.end_sec) < a || Math.min(p.start_sec, tr.start_sec) > b) return;
+      const moved = tr.fix && !tr.fix.removed && Math.abs(p.start_sec - tr.start_sec) > 0.01;
+      if (moved) html += `<div class="tl-cut tl-orig" style="left:${pct(tr.start_sec)}%" title="#${tr.id} 원래 ${mmss(tr.start_sec)}"></div>`;
+      const l = pct(p.start_sec);
+      const w = Math.max(0, pct(p.end_sec) - l);
+      const cls = `is-${esc(p.kind)}${tr.verdict === "fail" ? " v-fail" : ""}${tr.fix ? (tr.fix.removed ? " is-removed" : " is-fixed") : ""}`;
+      html += `<div class="tl-cut ${cls}${i === sel ? " is-sel" : ""}" data-i="${i}" `
+        + `style="left:${l}%;width:${w}%" title="#${tr.id} ${esc(p.kind)} ${mmss(p.start_sec)}${tr.fix ? " (고침)" : ""}"></div>`;
+    });
+    added.forEach((ad) => {
+      if (ad.end_sec < a || ad.start_sec > b) return;
+      const l = pct(ad.start_sec);
+      html += `<div class="tl-cut is-added is-${esc(ad.kind)}" style="left:${l}%;width:${Math.max(0, pct(ad.end_sec) - l)}%" `
+        + `title="추가한 전환 ${esc(KIND_KO[ad.kind] || ad.kind)} ${mmss(ad.start_sec)}"></div>`;
     });
     track.innerHTML = html;
     renderHead();
@@ -134,7 +150,7 @@
 
   // ------------------------------------------------------------ 전환 목록 (템플릿이 그린 li)
   items.forEach((li) => li.addEventListener("click", (e) => {
-    if (!e.target.closest(".vbtn")) select(Number(li.dataset.i));  // 검수 버튼은 선택·이동 없이
+    if (!e.target.closest(".vbtn, .ebtn")) select(Number(li.dataset.i));  // 검수·수정 버튼은 선택·이동 없이
   }));
 
   function select(i, { move = true } = {}) {
@@ -241,6 +257,7 @@
       ArrowLeft: () => step(-1), ArrowRight: () => step(1), Space: toggle, Enter: playAround,
       KeyS: cycleRate, Comma: () => nudge(-FRAME), Period: () => nudge(FRAME),
       Digit1: () => judgeSel("pass"), Digit2: () => judgeSel("fail"), Digit0: () => judgeSel(null),
+      KeyM: () => editSel("move"), KeyK: () => editSel("kind"), KeyX: () => editSel("remove"), KeyA: addHere,
     };
     const act = acts[e.code];
     if (!act) return;
@@ -248,47 +265,81 @@
     act();
   });
 
-  // ------------------------------------------------------------ 검수 (통과 · 불통) — ui 가 api 20번으로 저장
+  // ------------------------------------------------------------ 검수·수정 — ui 가 api 19~22번으로 저장
   const csrf = (document.querySelector("#cutstudio input[name=csrfmiddlewaretoken], .cut-review-bar input[name=csrfmiddlewaretoken]") || {}).value;
   const summaryEl = document.getElementById("cut-review-summary");
+  const addedList = document.getElementById("cut-added-list");
+  const applyBtn = document.getElementById("cut-apply");
   let filter = "";
+
+  async function post(url, fields) {
+    const r = await fetch(url, { method: "POST", body: new URLSearchParams(fields),
+      headers: { "X-CSRFToken": csrf || "" }, credentials: "same-origin" });
+    const res = await r.json();
+    if (!r.ok) throw new Error(res.error || r.status);
+    return res;
+  }
+
+  function showSummary(s) {
+    if (!s) return;
+    summaryEl.innerHTML = `검수 ${s.pass + s.fail}/${s.total} · <span class="v-pass">통과 ${s.pass}</span> · `
+      + `<span class="v-fail">불통 ${s.fail}</span> · <span class="gold">고침 ${s.fixed || 0} · 추가 ${s.added || 0}</span>`;
+  }
 
   function applyFilter() {
     items.forEach((li) => {
       const v = li.dataset.verdict || "";
-      li.hidden = filter === "unchecked" ? v !== "" : filter === "fail" ? v !== "fail" : false;
+      li.hidden = filter === "unchecked" ? v !== "" : filter === "fail" ? v !== "fail"
+        : filter === "fixed" ? !li.dataset.fixed : false;
     });
   }
 
-  function paint(i, verdict) {
-    trans[i].verdict = verdict;
+  function fixText(fix) {
+    if (!fix) return "";
+    return fix.removed ? "전환 아님" : `→ ${mmss(fix.start_sec)} ${KIND_KO[fix.kind] || fix.kind}`;
+  }
+
+  function paint(i) {
+    const tr = trans[i];
     const li = items[i];
-    li.dataset.verdict = verdict || "";
-    li.classList.toggle("is-pass", verdict === "pass");
-    li.classList.toggle("is-fail", verdict === "fail");
-    li.querySelectorAll(".vbtn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.verdict === verdict)));
+    li.dataset.verdict = tr.verdict || "";
+    li.dataset.fixed = tr.fix ? "1" : "";
+    li.classList.toggle("is-pass", tr.verdict === "pass");
+    li.classList.toggle("is-fail", tr.verdict === "fail");
+    li.classList.toggle("is-fixed", !!tr.fix);
+    li.querySelectorAll(".vbtn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.verdict === tr.verdict)));
+    const chip = li.querySelector(".cut-fix");
+    chip.textContent = fixText(tr.fix);
+    chip.hidden = !tr.fix;
+    li.querySelector('[data-edit="clear"]').hidden = !tr.fix;
     renderTimeline();
     applyFilter();
   }
 
-  async function judge(i, verdict) {
+  // 전환 하나 저장: fields 는 {verdict} · {fix} 중 보낼 것만. 먼저 그리고, 실패하면 되돌린다
+  async function save(i, fields) {
     const tr = trans[i];
-    const prev = tr.verdict || null;
-    paint(i, verdict);  // 먼저 그리고, 실패하면 되돌린다
+    const prev = { verdict: tr.verdict || null, fix: tr.fix || null };
+    if ("verdict" in fields) tr.verdict = fields.verdict;
+    if ("fix" in fields) tr.fix = fields.fix;
+    paint(i);
     try {
-      const body = new URLSearchParams({ verdict: verdict || "" });
-      const r = await fetch(data.review_url.replace("/cuts/0/", `/cuts/${tr.id}/`),
-        { method: "POST", body, headers: { "X-CSRFToken": csrf || "" }, credentials: "same-origin" });
-      const res = await r.json();
-      if (!r.ok) throw new Error(res.error || r.status);
-      const s = res.summary;
-      summaryEl.innerHTML = `검수 ${s.pass + s.fail}/${s.total} · <span class="v-pass">통과 ${s.pass}</span> · `
-        + `<span class="v-fail">불통 ${s.fail}</span>`;
+      const body = {};
+      if ("verdict" in fields) body.verdict = fields.verdict || "";
+      if ("fix" in fields) body.fix = JSON.stringify(fields.fix);
+      const res = await post(data.review_url.replace("/cuts/0/", `/cuts/${tr.id}/`), body);
+      tr.verdict = res.verdict;
+      tr.fix = res.fix;   // 서버가 채운 값 (원래와 같으면 null)
+      paint(i);
+      showSummary(res.summary);
     } catch (err) {
-      paint(i, prev);
-      nowLabel.textContent = `검수 저장 실패: ${err.message}`;
+      Object.assign(tr, prev);
+      paint(i);
+      nowLabel.textContent = `저장 실패: ${err.message}`;
     }
   }
+
+  function judge(i, verdict) { save(i, { verdict }); }
 
   function judgeSel(verdict) {
     if (sel < 0) return;
@@ -296,12 +347,85 @@
     if (verdict && sel < trans.length - 1) select(sel + 1);
   }
 
+  function edit(i, what) {
+    const tr = trans[i];
+    const p = pos(tr);
+    if (what === "move") {        // 시작을 재생 위치로, 길이는 그대로
+      const t = Math.round(now * 1000) / 1000;
+      save(i, { fix: { start_sec: t, end_sec: Math.round((t + (p.end_sec - p.start_sec)) * 1000) / 1000, kind: p.kind } });
+    } else if (what === "kind") {
+      const next = KINDS[(KINDS.indexOf(p.kind) + 1) % KINDS.length];
+      save(i, { fix: { start_sec: p.start_sec, end_sec: p.end_sec, kind: next } });
+    } else if (what === "remove") {
+      save(i, { fix: tr.fix && tr.fix.removed ? null : { removed: true } });
+    } else if (what === "clear") {
+      save(i, { fix: null });
+    }
+  }
+
+  function editSel(what) {
+    if (sel < 0) return;
+    edit(sel, what);
+  }
+
+  function renderAdded() {
+    addedList.innerHTML = added.length ? added.map((ad) =>
+      `<li data-id="${ad.id}"><button type="button" class="ebtn" data-seek="${ad.start_sec}">${mmss(ad.start_sec)}</button>`
+      + ` <span class="kchip is-${esc(ad.kind)}">${esc(KIND_KO[ad.kind] || ad.kind)}</span>`
+      + ` <button type="button" class="ebtn" data-remove="${ad.id}">지우기</button></li>`).join("")
+      : '<li class="dim small">없음</li>';
+  }
+
+  async function addHere() {
+    try {
+      const res = await post(data.add_url, { start_sec: (Math.round(now * 1000) / 1000).toString(), kind: "cut" });
+      added.push({ id: res.id, start_sec: res.start_sec, end_sec: res.end_sec, kind: res.kind });
+      added.sort((x, y) => x.start_sec - y.start_sec);
+      renderAdded();
+      renderTimeline();
+      showSummary(res.summary);
+      nowLabel.textContent = `${mmss(res.start_sec)}에 전환을 추가했습니다`;
+    } catch (err) {
+      nowLabel.textContent = `추가 실패: ${err.message}`;
+    }
+  }
+
+  addedList.addEventListener("click", async (e) => {
+    const s = e.target.closest("[data-seek]");
+    if (s) { if (player) player.pause(); seek(Number(s.dataset.seek)); s.blur(); return; }
+    const rm = e.target.closest("[data-remove]");
+    if (!rm) return;
+    try {
+      const res = await post(data.added_remove_url.replace("/added/0/", `/added/${rm.dataset.remove}/`), {});
+      added.splice(added.findIndex((x) => x.id === res.id), 1);
+      renderAdded();
+      renderTimeline();
+      showSummary(res.summary);
+    } catch (err) {
+      nowLabel.textContent = `지우기 실패: ${err.message}`;
+    }
+  });
+
+  applyBtn.addEventListener("click", async () => {
+    applyBtn.disabled = true;
+    try {
+      await post(data.apply_url, {});
+      window.location.href = data.game_url + "?tab=cuts";   // 세트 화면이 분석 진행을 보여 준다
+    } catch (err) {
+      applyBtn.disabled = false;
+      nowLabel.textContent = `반영 실패: ${err.message}`;
+    }
+  });
+
   list.addEventListener("click", (e) => {
     const b = e.target.closest(".vbtn");
-    if (!b) return;
+    const eb = e.target.closest(".ebtn");
+    if (!b && !eb) return;
     e.stopPropagation();
-    const i = Number(b.closest(".cut-item").dataset.i);
-    judge(i, b.getAttribute("aria-pressed") === "true" ? null : b.dataset.verdict);  // 같은 버튼을 다시 누르면 지움
+    const i = Number(e.target.closest(".cut-item").dataset.i);
+    if (b) judge(i, b.getAttribute("aria-pressed") === "true" ? null : b.dataset.verdict);  // 같은 버튼을 다시 누르면 지움
+    else edit(i, eb.dataset.edit);
+    (b || eb).blur();
   });
   document.getElementById("cut-filter").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-filter]");
@@ -309,7 +433,9 @@
     filter = b.dataset.filter;
     document.querySelectorAll("#cut-filter button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     applyFilter();
+    b.blur();
   });
+  renderAdded();
 
   // ------------------------------------------------------------ 전환 앞뒤 프레임
   if (!player) {

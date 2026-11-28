@@ -571,3 +571,17 @@ input[type=radio], input[type=checkbox] { accent-color: var(--gold); }
 .vbtn.v-fail[aria-pressed="true"] { background: var(--red-w); border-color: var(--red); }
 .cut-item.is-pass { box-shadow: inset 3px 0 0 var(--green); }
 .cut-item.is-fail { box-shadow: inset 3px 0 0 var(--red); }
+
+/* 컷 수정 (스펙 19~22번): 고친 전환 · 원래 자리 · 지운 전환 · 사람이 추가한 전환 */
+.cut-edit { display: inline-flex; gap: 4px; }
+.ebtn { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px dashed var(--rule); background: transparent; color: var(--ink); cursor: pointer; }
+.ebtn:hover { border-color: var(--gold); color: var(--gold); }
+.kchip.is-fixed { background: var(--gold-w); color: var(--gold); }
+.cut-item.is-fixed .cut-thumbs { outline: 1px dashed var(--gold); outline-offset: 2px; border-radius: 6px; }
+.tl-cut.tl-orig { background: transparent; box-shadow: none; border-left: 1px dashed var(--rule); min-width: 0; }
+.tl-cut.is-fixed { box-shadow: 0 0 0 2px var(--gold); }
+.tl-cut.is-removed { opacity: .25; }
+.tl-cut.is-added { background: var(--gold); box-shadow: 0 0 0 1px var(--gold-w); }
+.cut-added-box { margin-top: 12px; }
+.cut-added { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.cut-added li { display: inline-flex; align-items: center; gap: 4px; }

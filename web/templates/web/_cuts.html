@@ -6,13 +6,15 @@
   <span class="cut-legend">{% for k, label, n in cut_kinds %}<span class="kchip k-{{ k }}">{{ label }} {{ n }}</span>{% endfor %}</span>
 </div>
 <div class="toolbar cut-review-bar">
-  <span id="cut-review-summary" class="mono">검수 {{ cut_summary.pass|add:cut_summary.fail }}/{{ cut_summary.total }} · <span class="v-pass">통과 {{ cut_summary.pass }}</span> · <span class="v-fail">불통 {{ cut_summary.fail }}</span></span>
+  <span id="cut-review-summary" class="mono">검수 {{ cut_summary.pass|add:cut_summary.fail }}/{{ cut_summary.total }} · <span class="v-pass">통과 {{ cut_summary.pass }}</span> · <span class="v-fail">불통 {{ cut_summary.fail }}</span> · <span class="gold">고침 {{ cut_summary.fixed|default:0 }} · 추가 {{ cut_summary.added|default:0 }}</span></span>
   <span class="tabs" id="cut-filter">
     <button type="button" data-filter="" aria-pressed="true">전체</button>
     <button type="button" data-filter="unchecked" aria-pressed="false">미검수</button>
     <button type="button" data-filter="fail" aria-pressed="false">불통</button>
+    <button type="button" data-filter="fixed" aria-pressed="false">고친 것</button>
   </span>
-  <span class="dim small">선택한 전환: 1 통과 · 2 불통 · 0 지우기 (누르면 다음 전환으로)</span>
+  <span class="dim small">선택한 전환: 1 통과 · 2 불통 · 0 지우기 (누르면 다음 전환으로) · m 재생 위치로 옮기기 · k 종류 바꾸기 · x 전환 아님 · a 재생 위치에 전환 추가</span>
+  <button type="button" class="btn small" id="cut-apply" title="고친 컷으로 구간·숏폼 후보를 다시 만든다 (context · shorts 다시 실행)">숏폼에 반영</button>
   {% csrf_token %}
 </div>
 {% if not cuts.video_url %}
@@ -46,7 +48,7 @@
   </div>
   <ol class="cut-list" id="cut-list" aria-label="장면 전환 목록">
     {% for c in cut_items %}
-    <li class="cut-item{% if c.verdict %} is-{{ c.verdict }}{% endif %}" data-i="{{ c.i }}" data-id="{{ c.id }}" data-verdict="{{ c.verdict|default:'' }}">
+    <li class="cut-item{% if c.verdict %} is-{{ c.verdict }}{% endif %}{% if c.fix %} is-fixed{% endif %}" data-i="{{ c.i }}" data-id="{{ c.id }}" data-verdict="{{ c.verdict|default:'' }}" data-fixed="{% if c.fix %}1{% endif %}">
       <div class="cut-thumbs">
         <figure class="k-{{ c.before.kind }}"><img data-t="{{ c.before.t }}" alt="전환 앞 {{ c.before.at }}"><figcaption>{{ c.before.label }}</figcaption></figure>
         <span class="cut-arrow" aria-hidden="true">→</span>
@@ -58,6 +60,13 @@
         <span class="kchip is-{{ c.kind }}">{{ c.kind_label }}{% if c.dur %} {{ c.dur|floatformat:1 }}초{% endif %}</span>
         {% if c.black %}<span class="kchip">검은 화면</span>{% endif %}
         <span class="dim small mono">{{ c.start_sec|floatformat:2 }}초{% if c.game_clock %} · 경기 {{ c.game_clock }}{% endif %}</span>
+        <span class="kchip is-fixed cut-fix"{% if not c.fix %} hidden{% endif %}>{{ c.fix|default:'' }}</span>
+        <span class="cut-edit">
+          <button type="button" class="ebtn" data-edit="move" title="지금 재생 위치로 옮기기 (m)">위치</button>
+          <button type="button" class="ebtn" data-edit="kind" title="컷 → 디졸브 → 와이프 (k)">종류</button>
+          <button type="button" class="ebtn" data-edit="remove" title="전환이 아님 (x)">전환 아님</button>
+          <button type="button" class="ebtn" data-edit="clear" title="수정 되돌리기"{% if not c.fix %} hidden{% endif %}>되돌리기</button>
+        </span>
         <span class="cut-verdict">
           <button type="button" class="vbtn v-pass" data-verdict="pass" aria-pressed="{% if c.verdict == 'pass' %}true{% else %}false{% endif %}">통과</button>
           <button type="button" class="vbtn v-fail" data-verdict="fail" aria-pressed="{% if c.verdict == 'fail' %}true{% else %}false{% endif %}">불통</button>
@@ -68,6 +77,10 @@
     <li class="empty">찾은 장면 전환이 없습니다.</li>
     {% endfor %}
   </ol>
+  <section class="cut-added-box">
+    <h4 class="small">사람이 추가한 전환 <span class="dim">(재생 위치에서 a)</span></h4>
+    <ol class="cut-added" id="cut-added-list"></ol>
+  </section>
 </section>
 {{ cuts|json_script:"cuts-data" }}
 <script src="{% static_v 'web/cuts.js' %}" defer></script>

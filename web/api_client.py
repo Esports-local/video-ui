@@ -170,10 +170,21 @@ def set_eval_runner(enabled):
 
 
 def get_cut_reviews(game_id):
-    """GET /games/{id}/cuts/reviews — 장면 전환 검수 {reviews: [{transition_id, verdict}], summary} (19번)"""
+    """GET /games/{id}/cuts/reviews — 장면 전환 검수·수정 {reviews: [{transition_id, verdict, fix}], added, summary} (19번)"""
     return _http("GET", f"/games/{game_id}/cuts/reviews")
 
 
-def review_cut(game_id, transition_id, verdict):
-    """POST /games/{id}/cuts/{transition_id}/review — 통과(pass)·불통(fail) 저장, None 이면 지움 (20번)"""
-    return _http("POST", f"/games/{game_id}/cuts/{transition_id}/review", json={"verdict": verdict})
+def review_cut(game_id, transition_id, body):
+    """POST /games/{id}/cuts/{transition_id}/review — body {verdict?, fix?}: 보낸 키만 바꾼다, null 이면 지움 (20번)"""
+    return _http("POST", f"/games/{game_id}/cuts/{transition_id}/review", json=body)
+
+
+def add_cut(game_id, start_sec, kind="cut", end_sec=None):
+    """POST /games/{id}/cuts — 놓친 장면 전환 추가 (21번)"""
+    body = {"start_sec": start_sec, "kind": kind, **({"end_sec": end_sec} if end_sec is not None else {})}
+    return _http("POST", f"/games/{game_id}/cuts", json=body)
+
+
+def remove_added_cut(game_id, added_id):
+    """POST /games/{id}/cuts/added/{added_id}/remove — 추가한 장면 전환 지우기 (22번)"""
+    return _http("POST", f"/games/{game_id}/cuts/added/{added_id}/remove")

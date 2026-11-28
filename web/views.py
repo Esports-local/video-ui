@@ -244,21 +244,69 @@ def _mmss(sec):
 TRANSITION_LABELS = {"cut": "컷", "dissolve": "디졸브", "wipe": "와이프"}
 
 
-@require_POST
-def cut_review(request, game_id, transition_id):
-    """컷 탭에서 전환 하나를 통과·불통으로 (cuts.js 가 fetch 로 부른다, 화면을 다시 읽지 않음)."""
-    verdict = request.POST.get("verdict") or None
-    if verdict not in (None, "pass", "fail"):
-        return JsonResponse({"error": "verdict 는 pass · fail · 빈 값"}, status=400)
+def _cut_json(call):
+    """컷 탭 fetch 용: api 응답을 그대로, 오류는 {error} + 상태 코드."""
     try:
-        return JsonResponse(api.review_cut(game_id, transition_id, verdict))
+        return JsonResponse(call())
     except ApiError as e:
         return JsonResponse({"error": e.message}, status=e.status or 502)
+
+
+@require_POST
+def cut_review(request, game_id, transition_id):
+    """컷 탭에서 전환 하나의 통과·불통(verdict)과 수정(fix: JSON 문자열)을 저장한다. 보낸 칸만 바꾼다
+    (cuts.js 가 fetch 로 부른다, 화면을 다시 읽지 않음)."""
+    body = {}
+    if "verdict" in request.POST:
+        body["verdict"] = request.POST["verdict"] or None
+        if body["verdict"] not in (None, "pass", "fail"):
+            return JsonResponse({"error": "verdict 는 pass · fail · 빈 값"}, status=400)
+    if "fix" in request.POST:
+        try:
+            body["fix"] = json.loads(request.POST["fix"] or "null")
+        except ValueError:
+            return JsonResponse({"error": "fix 는 JSON 입니다"}, status=400)
+    if not body:
+        return JsonResponse({"error": "verdict 나 fix 를 보내야 합니다"}, status=400)
+    return _cut_json(lambda: api.review_cut(game_id, transition_id, body))
+
+
+@require_POST
+def cut_add(request, game_id):
+    """컷 탭에서 재생 위치에 전환 추가 (21번)."""
+    try:
+        start = float(request.POST.get("start_sec", ""))
+    except ValueError:
+        return JsonResponse({"error": "start_sec 는 숫자입니다"}, status=400)
+    return _cut_json(lambda: api.add_cut(game_id, start, request.POST.get("kind") or "cut"))
+
+
+@require_POST
+def cut_added_remove(request, game_id, added_id):
+    """추가한 전환 지우기 (22번)."""
+    return _cut_json(lambda: api.remove_added_cut(game_id, added_id))
+
+
+@require_POST
+def cut_apply(request, game_id):
+    """고친 컷을 숏폼에 반영: context · shorts 를 다시 돌린다 (9번, api 가 수정본을 analyzer 에 같이 넘긴다)."""
+    return _cut_json(lambda: api.analyze_game(game_id, ["context", "shorts"]))
+
+
+def _fix_label(fix):
+    """수정 표시 문구: 전환 아님 / → 15:03.4 디졸브."""
+    if not fix:
+        return None
+    if fix.get("removed"):
+        return "전환 아님"
+    return f"→ {_mmss(fix['start_sec'])} {TRANSITION_LABELS.get(fix['kind'], fix['kind'])}"
 
 
 def _cuts_context(game, seg, cut_reviews=None):
     """컷 탭. 전환 목록은 여기서 만들어 템플릿이 그리고, 타임라인·재생·프레임 뜨기·검수 버튼은 web/cuts.js 가 한다."""
     verdicts = {r["transition_id"]: r["verdict"] for r in (cut_reviews or {}).get("reviews", [])}
+    fixes = {r["transition_id"]: r.get("fix") for r in (cut_reviews or {}).get("reviews", []) if r.get("fix")}
+    added = (cut_reviews or {}).get("added") or []
     segments = seg.get("segments") or []
     transitions = seg.get("transitions") or []
     lo, hi = (segments[0]["start_sec"], segments[-1]["end_sec"]) if segments else (None, None)
@@ -274,7 +322,7 @@ def _cuts_context(game, seg, cut_reviews=None):
         dur = tr["end_sec"] - tr["start_sec"]
         items.append({
             "i": i, "id": tr["id"], "kind": tr["kind"], "kind_label": TRANSITION_LABELS.get(tr["kind"], tr["kind"]),
-            "black": tr.get("black"), "verdict": verdicts.get(tr["id"]),
+            "black": tr.get("black"), "verdict": verdicts.get(tr["id"]), "fix": _fix_label(fixes.get(tr["id"])),
             "start_sec": tr["start_sec"], "clock": _mmss(tr["start_sec"]), "dur": dur if dur > 0.05 else None,
             "game_clock": a.get("game_start"),
             "before": {"kind": b.get("kind") or "unknown", "label": CUT_KIND_LABELS.get(b.get("kind"), "모름"),
@@ -291,13 +339,18 @@ def _cuts_context(game, seg, cut_reviews=None):
             "labels": CUT_KIND_LABELS,
             "segments": [{k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end")} for s in segments],
             "transitions": [{**{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind")},
-                             "verdict": verdicts.get(tr["id"])} for tr in transitions],
-            "review_url": f"/games/{game['id']}/cuts/0/review/"}  # 0 자리에 전환 id
+                             "verdict": verdicts.get(tr["id"]), "fix": fixes.get(tr["id"])} for tr in transitions],
+            "added": [{k: a.get(k) for k in ("id", "start_sec", "end_sec", "kind")} for a in added],
+            "review_url": f"/games/{game['id']}/cuts/0/review/",  # 0 자리에 전환 id
+            "add_url": f"/games/{game['id']}/cuts/add/",
+            "added_remove_url": f"/games/{game['id']}/cuts/added/0/remove/",  # 0 자리에 추가한 전환 id
+            "apply_url": f"/games/{game['id']}/cuts/apply/",
+            "game_url": f"/games/{game['id']}/"}
     tkinds = {}
     for tr in transitions:
         tkinds[tr["kind"]] = tkinds.get(tr["kind"], 0) + 1
     summary = (cut_reviews or {}).get("summary") or {"total": len(transitions), "pass": 0, "fail": 0,
-                                                      "unchecked": len(transitions)}
+                                                      "unchecked": len(transitions), "fixed": 0, "added": 0}
     return {"cuts": data, "cut_items": items, "cut_count": len(transitions), "segment_count": len(segments),
             "cut_kinds": [(k, CUT_KIND_LABELS.get(k, "모름"), n) for k, n in kinds.items()],
             "transition_kinds": [(k, TRANSITION_LABELS.get(k, k), n) for k, n in tkinds.items()],
