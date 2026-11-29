@@ -1,11 +1,11 @@
 {# 영상 상세의 등장인물 탭 (드라마). 뷰 _characters_context #}
-<p class="lead">영상 속 얼굴을 TMDB 출연진 사진과 비교해 이름을 붙였어요. 틀린 것과 못 맞춘 것만 고쳐 주세요.</p>
+<p class="lead">영상 속 얼굴을 TMDB 출연진 사진과 비교해 이름을 붙였어요. 배우를 맞춘 얼굴만 보여요. 틀린 것만 고쳐 주세요.</p>
 {% if not data %}
   <p class="empty">아직 얼굴 분석 결과가 없어요. 분석이 끝나면 등장인물마다 배우 이름이 붙어요.</p>
   {% elif not faces %}
-  <p class="empty">영상에서 찾은 얼굴이 없어요.</p>
+  <p class="empty">{% if hidden %}배우와 맞춘 얼굴이 없어요 (못 맞춘 얼굴 {{ hidden }}명).{% else %}영상에서 찾은 얼굴이 없어요.{% endif %}</p>
   {% else %}
-  <p class="chars-counts">{% for label, n in counts %}<span><b>{{ label }}</b> <span class="dim">{{ n }}명</span></span>{% endfor %}</p>
+  <p class="chars-counts">{% for label, n in counts %}<span><b>{{ label }}</b> <span class="dim">{{ n }}명</span></span>{% endfor %}{% if hidden %}<span class="dim">못 맞춘 얼굴 {{ hidden }}명은 숨겼어요</span>{% endif %}</p>
   <ul class="chars">
     {% for f in faces %}
     <li class="char is-{{ f.state }}">

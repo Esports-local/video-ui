@@ -26,11 +26,12 @@ ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜
 JSON_STAGES = ["asr", "roi_ocr", "timeline", "segments", "preprocess", "characters"]  # 원본 JSON 탭 (장르 단계에 있는 것만)
 # 영상 상세 탭: (탭, 이름, 있어야 하는 단계). 영상 장르의 단계 목록(api 장르 정의)에 그 단계가 있을 때만 보인다.
 # LoL: 추천 장면 · 컷 검수 · 대사 검수 · 원본 JSON, 드라마: 등장인물 · 대사 검수 · 원본 JSON
-GAME_TABS = [("shorts", "추천 장면", "shorts"), ("characters", "등장인물", "characters"), ("cuts", "컷 검수", "segments"),
+# 컷 검수는 고친 컷이 context(LoL 바디)로 숏폼에 반영되므로 context 가 있는 장르만 (드라마는 segments 가 있어도 안 보임)
+GAME_TABS = [("shorts", "추천 장면", "shorts"), ("characters", "등장인물", "characters"), ("cuts", "컷 검수", "context"),
              ("lines", "대사 검수", "asr"), ("json", "원본 JSON", None)]
 # 분석 진행 화면에서 단계마다 붙이는 설명
 STAGE_NOTES = {"header": "op.gg 에서 경기·선수 정보를 가져와요", "preprocess": "영상을 분석하기 좋게 다듬어요",
-               "segments": "컷이 바뀌는 지점을 찾고 경기·리플레이·쉬는 시간을 나눠요", "roi_ocr": "화면의 시간·킬 수를 읽어요",
+               "segments": "컷이 바뀌는 지점을 찾아 장면을 나눠요 (LoL 은 경기·리플레이·쉬는 시간까지)", "roi_ocr": "화면의 시간·킬 수를 읽어요",
                "asr": "해설을 글로 옮겨요", "timeline": "킬·오브젝트 이벤트를 영상 시간에 맞춰요",
                "context": "이벤트 앞뒤 해설로 장면 구간을 잡아요", "shorts": "하이라이트에 넣을 장면을 골라 순위를 매겨요",
                "evaluate": "결과를 평가해요", "characters": "영상 속 얼굴을 모아 출연진과 맞춰요"}
@@ -59,9 +60,10 @@ def _genre(g):
 
 # 단계 고르기 칸의 설명 (화면 문구만, 어떤 단계를 고를 수 있는지는 장르 정의의 runnable)
 RUN_STAGE_LABELS = {"header": "경기 정보 (op.gg, 경기·세트가 있을 때)", "preprocess": "전처리",
-                    "segments": "화면 종류 (경기·하이라이트·쉬는 시간, LCK)", "roi_ocr": "화면 OCR", "asr": "받아쓰기",
+                    "segments": "장면 나누기 (컷 전환, LCK 는 경기·리플레이·쉬는 시간까지)", "roi_ocr": "화면 OCR", "asr": "받아쓰기",
                     "timeline": "이벤트 (op.gg, 화면 OCR 뒤)", "context": "바디 (이벤트 뒤)",
-                    "shorts": "숏폼 후보 (받아쓰기·바디 뒤)"}
+                    "shorts": "숏폼 후보 (받아쓰기·바디 뒤)",
+                    "characters": "등장인물 (얼굴 묶기 · TMDB 배우 맞추기, 장면 나누기 뒤)"}
 
 
 def _run_stages(genre_def):
@@ -796,11 +798,14 @@ def _characters_context(game_id):
         if e.status != 404:
             raise
         data = None
-    faces = (data or {}).get("faces", [])
+    every = (data or {}).get("faces", [])
+    # 배우를 맞춘 얼굴만 보인다 (못 맞춘 얼굴은 엑스트라·흐린 얼굴이 대부분이라 숨김). 번호 순 F1, F2, … F10
+    faces = sorted((f for f in every if f.get("cast")), key=lambda f: int(f["id"][1:]) if f["id"][1:].isdigit() else 0)
     for f in faces:
         f["state_label"] = CHARACTER_STATES.get(f.get("state"), f.get("state"))
     counts = [(label, sum(1 for f in faces if f.get("state") == k)) for k, label in CHARACTER_STATES.items()]
-    return {"data": data, "faces": faces, "counts": [c for c in counts if c[1]], "cast": (data or {}).get("cast", [])}
+    return {"data": data, "faces": faces, "hidden": len(every) - len(faces), "counts": [c for c in counts if c[1]],
+            "cast": (data or {}).get("cast", [])}
 
 
 def characters(request, game_id):

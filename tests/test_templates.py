@@ -36,8 +36,8 @@ class FmtDurTest(SimpleTestCase):
 
 
 GENRE_DEFS = [{"key": "lol", "stages": ["header", "asr", "evaluate"], "runnable": ["header", "asr"], "default": ["header", "asr"]},
-              {"key": "drama", "stages": ["preprocess", "asr", "characters"], "runnable": ["preprocess", "asr"],
-               "default": ["preprocess", "asr"]}]
+              {"key": "drama", "stages": ["preprocess", "segments", "asr", "characters"],
+               "runnable": ["preprocess", "segments", "asr", "characters"], "default": ["preprocess", "segments", "asr", "characters"]}]
 
 
 @mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
@@ -71,7 +71,7 @@ class GenreStagesTest(SimpleTestCase):
         self.assertEqual(bad.context["genre"]["key"], "drama")
 
     def test_run_stages_from_genre_def(self, _):
-        self.assertEqual([k for k, _, _ in _run_stages(GENRE_DEFS[1])], ["preprocess", "asr"])
+        self.assertEqual([k for k, _, _ in _run_stages(GENRE_DEFS[1])], ["preprocess", "segments", "asr", "characters"])
 
     def test_running_stage_marked(self, _):
         game = {"id": 1, "title": "t", "genre": "drama", "analyze_status": "running", "match": None, "video": None,
@@ -88,11 +88,15 @@ class GenreStagesTest(SimpleTestCase):
 DRAMA_GAME = {"id": 2, "title": "드라마 1화", "genre": "drama", "analyze_status": "done", "match": None, "video": "d.mp4",
               "error": None, "duration_sec": 60, "progress": None, "episode": 1,
               "stages": [{"stage": "preprocess", "status": "done", "elapsed_sec": 3},
+                         {"stage": "segments", "status": "done", "elapsed_sec": 30},
                          {"stage": "asr", "status": "done", "elapsed_sec": 9},
                          {"stage": "characters", "status": "done", "elapsed_sec": None}]}
 FACES = {"tmdb": {"id": 1, "name": "작품"}, "cast": [{"id": 7, "role": "주인공", "actor": "배우", "photo_url": None}],
-         "faces": [{"id": "F1", "thumb_url": None, "scene_count": 3, "score": 0.9, "state": "auto",
-                    "cast": {"id": 7, "role": "주인공", "actor": "배우", "photo_url": None}}]}
+         "faces": [{"id": "F10", "thumb_url": None, "scene_count": 1, "score": 0.5, "state": "auto",
+                    "cast": {"id": 7, "role": "조연", "actor": "배우2", "photo_url": None}},
+                   {"id": "F1", "thumb_url": None, "scene_count": 3, "score": 0.9, "state": "auto",
+                    "cast": {"id": 7, "role": "주인공", "actor": "배우", "photo_url": None}},
+                   {"id": "F2", "thumb_url": None, "scene_count": 9, "score": 0.1, "state": "none", "cast": None}]}
 
 
 @mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
@@ -106,6 +110,8 @@ class GenreTabsTest(SimpleTestCase):
         self.assertEqual([k for k, _ in r.context["tabs"]], ["characters", "lines", "json"])
         self.assertEqual(r.context["tab"], "characters")  # 첫 탭
         self.assertContains(r, "주인공")
+        self.assertEqual([f["id"] for f in r.context["faces"]], ["F1", "F10"])  # 맞춘 얼굴만, 번호 순
+        self.assertContains(r, "못 맞춘 얼굴 1명은 숨겼어요")
         self.assertNotContains(r, "?tab=shorts")
         self.assertNotContains(r, "?tab=cuts")
 
@@ -117,7 +123,7 @@ class GenreTabsTest(SimpleTestCase):
             self.assertEqual(r.context["tab"], "characters")
             self.assertContains(r, "아직 얼굴 분석 결과가 없어요")
             r = self.client.get("/games/2/?tab=json&stage=roi_ocr")
-        self.assertEqual((r.context["json_stages"], r.context["stage"]), (["asr", "preprocess", "characters"], "asr"))
+        self.assertEqual((r.context["json_stages"], r.context["stage"]), (["asr", "segments", "preprocess", "characters"], "asr"))
 
     def test_old_characters_url_redirects(self, _):
         r = self.client.get("/games/2/characters/")
@@ -127,7 +133,7 @@ class GenreTabsTest(SimpleTestCase):
 class CardNextTest(SimpleTestCase):
     """내 영상 카드의 다음에 할 일: 장르 단계에 맞게."""
 
-    def card(self, stages, lines=(), runnable=("preprocess", "asr")):
+    def card(self, stages, lines=(), runnable=("preprocess", "segments", "asr", "characters")):
         from web.views import _card
         g = {"id": 2, "genre": "drama", "analyze_status": "done", "duration_sec": 60}
         detail = {**DRAMA_GAME, "stages": [{"stage": s, "status": st, "elapsed_sec": None} for s, st in stages]}
@@ -140,6 +146,7 @@ class CardNextTest(SimpleTestCase):
         done_line = {"review": {"reviewed": True}}
         self.assertEqual(self.card([("preprocess", "pending"), ("asr", "pending"), ("characters", "pending")]), "분석 단계를 실행하세요")
         self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("characters", "pending")], [{"review": None}]), "대사 검수 1줄 남음")
-        # 돌릴 수 있는 단계는 다 돌았고 검수도 끝: characters(아직 실행 못 함)가 남아도 "실행하세요"라고 하지 않는다
-        self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("characters", "pending")], [done_line]), "검수 끝")
+        # 돌릴 수 있는 단계를 다 돌고 검수도 끝 (실행할 수 없는 단계는 남아도 됨)
+        self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("evaluate", "pending")], [done_line],
+                                   runnable=("preprocess", "asr")), "검수 끝")
         self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("characters", "done")], [done_line]), "등장인물 확인")
