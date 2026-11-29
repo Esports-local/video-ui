@@ -1,0 +1,71 @@
+{% extends "web/base.html" %}
+{% load fmt %}
+{% block title %}하이라이트 스튜디오{% endblock %}
+{% block body_class %}land-body{% endblock %}
+{% block header %}{% endblock %}
+{% block content %}
+<section class="land-hero">
+  {% if tiles %}
+  <div class="land-wall" aria-hidden="true">
+    {% for x in tiles %}<span class="land-tile">{% include "web/_thumb.html" with src=x.src t=x.t %}</span>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="land-shade" aria-hidden="true"></div>
+
+  <header class="land-bar">
+    <a class="land-logo" href="{% url 'landing' %}">하이라이트 스튜디오</a>
+    <nav class="land-nav" aria-label="메뉴">
+      <a class="land-btn small" href="{% url 'home' %}">내 영상</a>
+    </nav>
+  </header>
+
+  <div class="land-copy">
+    <h1>긴 영상, 볼 장면만<br>골라 드려요</h1>
+    <p class="land-sub">LoL 중계 · 드라마 · 예능. 한 편을 올리면 장면을 읽고 하이라이트로 이어 붙여요.</p>
+    <p class="land-note">지금 바로 영상 한 편으로 시작해 보세요.</p>
+    <div class="land-cta">
+      <a class="land-btn" href="{% url 'game_new' %}">영상 올리기
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </a>
+    </div>
+  </div>
+</section>
+
+<main class="land-main">
+  {% if recent %}
+  <section class="land-row">
+    <h2>최근 올린 영상</h2>
+    <ol class="land-strip">
+      {% for g in recent %}
+      <li>
+        <a class="land-card" href="{% url 'game' g.id %}">
+          <span class="land-num" aria-hidden="true">{{ forloop.counter }}</span>
+          <span class="land-poster">
+            {% include "web/_thumb.html" with src=g.video_url t=g.thumb_sec %}
+            <span class="land-tag">{{ g.genre_label }}</span>
+            <b>{{ g.title }}</b>
+          </span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  <section class="land-row">
+    <h2>장르마다 다르게 읽어요</h2>
+    <ul class="land-feats">
+      {% for key, label, clue in genres %}
+      <li class="land-feat"><b>{{ label }}</b><span>{{ clue }}</span></li>
+      {% endfor %}
+      <li class="land-feat"><b>추천 장면</b><span>볼 만한 장면에 순위와 이유를 붙여 골라 드려요</span></li>
+    </ul>
+  </section>
+
+  <section class="land-row land-end">
+    <p>올린 영상과 추천 장면은 <a href="{% url 'home' %}">내 영상</a>에서 볼 수 있어요.</p>
+    <a class="land-btn" href="{% url 'game_new' %}">영상 올리기</a>
+  </section>
+</main>
+<footer class="land-foot">VOD 하이라이트 자동 편집 · 창의학기 프로젝트</footer>
+{% endblock %}

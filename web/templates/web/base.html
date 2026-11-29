@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}LoL 중계 번역{% endblock %}</title>
+  <title>{% block title %}하이라이트 스튜디오{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&family=Gothic+A1:wght@600;800;900&family=IBM+Plex+Mono:wght@500;600&family=Noto+Serif+KR:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&family=Noto+Serif+KR:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static_v 'web/app.css' %}">
   {% block scripts %}{% endblock %}
 </head>
@@ -14,12 +14,18 @@
   {% block header %}
   {% with here=request.resolver_match.url_name %}
   <header class="bar">
-    <a class="brand" href="{% url 'home' %}">LoL 중계 <em>번역</em></a>
-    {% block bar %}{% endblock %}
-    <nav class="main-nav" aria-label="메뉴">
-      <a href="{% url 'home' %}"{% if here == "home" or here == "game" or here == "game_new" %} aria-current="page"{% endif %}>세트 영상</a>
-      <a href="{% url 'skills' %}"{% if here == "skills" %} aria-current="page"{% endif %}>스킬 평가</a>
-    </nav>
+    <div class="bar-in">
+      <a class="brand" href="{% url 'landing' %}">하이라이트 스튜디오</a>
+      <nav class="main-nav" aria-label="메뉴">
+        <a href="{% url 'home' %}"{% if here == "home" or here == "game" or here == "game_new" %} aria-current="page"{% endif %}>내 영상</a>
+      </nav>
+      <div class="bar-right">
+      {% if here == "home" %}
+      <a class="btn bar-cta" href="{% url 'game_new' %}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>영상 올리기</a>
+      {% endif %}
+      <a class="bar-tool" href="{% url 'skills' %}"{% if here == "skills" %} aria-current="page"{% endif %}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>스킬 평가</a>
+      </div>
+    </div>
   </header>
   {% endwith %}
   {% endblock %}

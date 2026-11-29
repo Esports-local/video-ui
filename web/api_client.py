@@ -59,30 +59,22 @@ def get_game_events(game_id):
     return _http("GET", f"/games/{game_id}/events")
 
 
-def parse_short_query(game_id, text):
-    """POST /games/{id}/shorts/query — 모음 요청 글 → 조건 (18번, LLM). {text, filter, title, note, error}"""
-    return _http("POST", f"/games/{game_id}/shorts/query", json={"text": text})
 
 
-def create_short(game_id, segments, title="", event_ids=None):
-    """POST /games/{id}/shorts — 구간 목록으로 숏폼 만들기. 같은 요청이면 기존 숏폼 (15번)"""
-    return _http("POST", f"/games/{game_id}/shorts",
-                 json={"segments": segments, "title": title, "event_ids": event_ids or []})
 
 
-def list_game_shorts(game_id):
-    """GET /games/{id}/shorts — 세트의 숏폼 목록, 최근순 (16번)"""
-    return _http("GET", f"/games/{game_id}/shorts")["shorts"]
 
 
-def get_short(short_id):
-    """GET /shorts/{id} — 숏폼 상태와 결과. 끝나지 않았으면 api 가 analyzer 상태로 갱신 (17번)"""
-    return _http("GET", f"/shorts/{short_id}")
 
 
 def get_game_analysis(game_id, stage):
     """GET /games/{id}/analysis?stage= — 단계 결과 원본"""
     return _http("GET", f"/games/{game_id}/analysis", params={"stage": stage})
+
+
+def list_genres():
+    """GET /genres — 장르 정의 [{key, stages, runnable, default}]. 장르별 단계는 api 가 기준 (ui 에 따로 두지 않음)"""
+    return _http("GET", "/genres")
 
 
 def list_sources():
@@ -188,3 +180,16 @@ def add_cut(game_id, start_sec, kind="cut", end_sec=None):
 def remove_added_cut(game_id, added_id):
     """POST /games/{id}/cuts/added/{added_id}/remove — 추가한 장면 전환 지우기 (22번)"""
     return _http("POST", f"/games/{game_id}/cuts/added/{added_id}/remove")
+
+
+# ---------------------------------------------------------------- 드라마 등장인물 (TMDB, 23·24번)
+
+def get_game_characters(game_id):
+    """GET /games/{id}/characters — {tmdb: {id, name} | null, cast: [{id, role, actor, photo_url}],
+    faces: [{id, thumb_url, scene_count, score, state: auto|check|none|fixed, cast: {id, role, actor, photo_url} | null}]}"""
+    return _http("GET", f"/games/{game_id}/characters")
+
+
+def review_character(game_id, face_id, cast_id):
+    """POST /games/{id}/characters/{face_id} {cast_id} — cast_id 없으면 지금 맞춘 배우로 확정. → {id, state, cast}"""
+    return _http("POST", f"/games/{game_id}/characters/{face_id}", json={"cast_id": cast_id})

@@ -1,38 +1,34 @@
 {% extends "web/base.html" %}
 {% load fmt %}
-{% block title %}{{ game.title }} · LoL 중계 번역{% endblock %}
-{% block scripts %}{% if running %}<meta http-equiv="refresh" content="10">{% elif shorts_pending %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
-{% block bar %}<span class="crumb">{{ game.title }}</span>{% endblock %}
+{% block title %}{{ game.title }} · 하이라이트 스튜디오{% endblock %}
+{% block scripts %}{% if running %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
 <main class="narrow wide">
   {% if msg %}<p class="notice is-error">{{ msg }}</p>{% endif %}
-  {% if running %}
-  <div class="notice run-banner">
-    <strong>분석 중</strong> · {{ game.progress.label|default:"준비 중" }}
-    {% if game.progress.elapsed_sec %}<span class="mono dim">{{ game.progress.elapsed_sec|tc }} 경과</span>{% endif %}
-    <span class="dim small">({{ game.progress.stages|join:", " }}) · 10초마다 새로고침</span>
-    <form method="post" action="{% url 'game_action' game.id %}" class="inline">{% csrf_token %}
-      <button class="btn small ghost" name="action" value="cancel">중지</button></form>
-  </div>
-  {% elif game.error %}
-  <p class="notice is-error"><strong>분석 실패</strong> · {{ game.error|linebreaksbr }}</p>
-  {% endif %}
-  <section class="matchbox">
-    {% with m=game.match %}
-    <div class="match">
-      {% if m %}
-      <p class="team is-red">{{ m.red.team|default:"?" }}<small>레드</small></p>
-      <div class="match-meta">
-        <p class="match-event">{{ m.tournament }} {{ m.stage }}</p>
-        <p>{{ m.name }} · {{ m.game }}세트 · {% if game.language == "en" %}영어 해설{% elif game.language == "ko" %}한국어 해설{% else %}{{ game.language }}{% endif %} · <span class="mono">{{ game.duration_sec|tc }}</span></p>
-        <p class="match-links">{% if m.video_url %}<a href="{{ m.video_url }}" target="_blank" rel="noopener">이 세트 전체 영상</a>{% endif %}<a href="{{ m.source_url }}" target="_blank" rel="noopener">op.gg 경기</a></p>
+  {% with m=game.match %}
+  <div class="game-head">
+    <div class="stack-xs">
+      <a class="back" href="{% url 'home' %}">← 내 영상</a>
+      <div class="title-line">
+        <span class="badge">{{ game.genre_label }}</span>
+        <h1 class="page-title">{% if m %}{{ m.tournament }} {{ m.red.team|default:"?" }} vs {{ m.blue.team|default:"?" }} {{ m.game }}세트{% else %}{{ game.title }}{% endif %}</h1>
       </div>
+      <p class="game-meta">{% if m %}{{ m.stage }} · {{ m.name }} · {% endif %}{% if game.language == "en" %}영어 해설{% elif game.language == "ko" %}한국어 해설{% else %}{{ game.language }}{% endif %} · <span class="mono">{{ game.duration_sec|tc }}</span>{% if m.video_url %} · <a href="{{ m.video_url }}" target="_blank" rel="noopener">세트 전체 영상</a>{% endif %}{% if m.source_url %} · <a href="{{ m.source_url }}" target="_blank" rel="noopener">op.gg 경기</a>{% endif %}</p>
+    </div>
+    {% if not running %}
+    <nav class="utabs" aria-label="보기">
+      {% for key, label in tabs %}<a href="?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+      {% if game.genre == "drama" %}<a href="{% url 'characters' game.id %}">등장인물</a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+
+  {% if m %}
+  <section class="matchbox">
+    <div class="match">
+      <p class="team is-red">{{ m.red.team|default:"?" }}<small>레드</small></p>
+      <div class="match-meta"><p class="match-event">{{ m.tournament }} {{ m.stage }}</p><p>{{ m.game }}세트</p></div>
       <p class="team is-blue"><small>블루</small>{{ m.blue.team|default:"?" }}</p>
-      {% else %}
-      <p class="team">{{ game.title }}</p>
-      <div class="match-meta"><p>경기 정보가 연결되지 않았어요.</p></div>
-      <span></span>
-      {% endif %}
     </div>
     {% if roster %}
     <div class="roster5" aria-label="포지션별 선수 (레드 · 블루)">
@@ -41,8 +37,41 @@
       {% endfor %}
     </div>
     {% endif %}
-    {% endwith %}
   </section>
+  {% endif %}
+  {% endwith %}
+
+  {% if running %}
+  <div class="split">
+    <section class="split-main stack">
+      <div class="row-between">
+        <h2 class="sec-title">분석하고 있어요</h2>
+        <span class="dim">{{ game.stages|length }}단계 중 {% if current_no %}{{ current_no }}단계{% else %}{{ stages_done }}단계 완료{% endif %}{% if game.progress.elapsed_sec %} · <span class="mono">{{ game.progress.elapsed_sec|tc }}</span> 지남{% endif %} · 10초마다 새로고침</span>
+      </div>
+      <ol class="steps">
+        {% for s in game.stages %}
+        <li class="step is-{{ s.status }}">
+          <span class="step-dot" aria-hidden="true">{% if s.status == "done" %}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>{% elif s.status == "running" %}<i></i>{% elif s.status == "failed" %}!{% endif %}</span>
+          <span class="step-body"><b>{{ s.label }}</b><span>{{ s.note }}</span>{% if s.status == "running" %}<span class="meter is-busy"><span></span></span>{% endif %}</span>
+          <span class="step-state">{% if s.status == "done" %}완료{% if s.elapsed_sec %} <span class="mono">{{ s.elapsed_sec|floatformat:0 }}초</span>{% endif %}{% elif s.status == "running" %}<b>진행 중</b>{% elif s.status == "failed" %}<span class="side-red">실패</span>{% else %}대기{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ol>
+      <form method="post" action="{% url 'game_action' game.id %}">{% csrf_token %}
+        <button class="btn ghost" name="action" value="cancel">분석 중지</button></form>
+    </section>
+    <aside class="split-side soft-box stack-sm">
+      <h2 class="sec-title small-title">분석이 끝나면</h2>
+      <ol class="next-list">
+        <li><b>추천 장면 고르기</b><br><span class="dim">추천 이유를 보고 하이라이트에 넣을 장면을 체크해요</span></li>
+        <li><b>하이라이트 만들기</b><br><span class="dim">길이를 정하면 장면을 시간순으로 이어 붙여요</span></li>
+        <li><b>컷·대사 검수</b><br><span class="dim">장면 전환과 받아쓴 해설이 맞는지 확인해요</span></li>
+      </ol>
+      <p class="dim small">창을 닫아도 분석은 계속돼요.</p>
+    </aside>
+  </div>
+  {% else %}
+  {% if game.error %}<p class="notice is-error"><strong>분석 실패</strong> · {{ game.error|linebreaksbr }}</p>{% endif %}
   <section class="stagerow">
     <span class="stagerow-label">분석 단계</span>
     <ul class="stages">
@@ -50,25 +79,19 @@
       <li class="is-{{ s.status }}"><span>{{ s.label }}</span>{% if s.elapsed_sec %}<em class="mono">{{ s.elapsed_sec|floatformat:0 }}초</em>{% endif %}</li>
       {% endfor %}
     </ul>
-    {% if roster %}<span class="stagerow-note">선수·챔피언은 op.gg 세트 정보 (없으면 화면 OCR)</span>{% endif %}
+    {% if game.video and run_stages %}
+    <details class="more rerun">
+      <summary>분석 다시 실행</summary>
+      <form method="post" action="{% url 'game_action' game.id %}">
+        {% csrf_token %}
+        <div class="checks">
+          {% for key, label, on in run_stages %}<label><input type="checkbox" name="stages" value="{{ key }}"{% if key not in done_stages %} checked{% endif %}> {{ label }}{% if key in done_stages %} <span class="dim">(완료)</span>{% endif %}</label>{% endfor %}
+        </div>
+        <button class="btn small" name="action" value="analyze">실행</button>
+      </form>
+    </details>
+    {% endif %}
   </section>
-
-  {% if not running and game.video %}
-  <section class="run-panel">
-    <form method="post" action="{% url 'game_action' game.id %}" class="card">
-      {% csrf_token %}
-      <h2>분석 다시 실행</h2>
-      <div class="checks">
-        {% for key, label in run_stages %}<label><input type="checkbox" name="stages" value="{{ key }}"{% if key not in done_stages %} checked{% endif %}> {{ label }}{% if key in done_stages %} <span class="dim">(완료)</span>{% endif %}</label>{% endfor %}
-      </div>
-      <button class="btn small" name="action" value="analyze">실행</button>
-    </form>
-  </section>
-  {% endif %}
-
-  <nav class="tabs game-tabs" aria-label="보기">
-    {% for key, label in tabs %}<a href="?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
-  </nav>
 
   {% if tab_error %}
   {% if tab_empty %}
@@ -136,148 +159,113 @@
   {% include "web/_cuts.html" %}
   {% elif tab == "shorts" %}
   {% if events is None %}
-  <p class="empty">경기 이벤트가 아직 없어요. 위 "분석 다시 실행"에서 <b>이벤트</b> · <b>바디</b> · <b>숏폼 후보</b> 단계를 실행하면 여기에 나와요.</p>
+  <p class="empty">경기 이벤트가 아직 없어요. 위 "분석 다시 실행"에서 <b>이벤트</b> · <b>바디</b> · <b>추천 장면</b> 단계를 실행하면 추천 장면이 나와요.</p>
   {% else %}
-  {% if preview_url %}
-  <div class="card short-preview">
-    <video id="short-player" src="{{ preview_url }}" preload="metadata" playsinline controls></video>
-    <p class="dim small" id="short-player-note">미리보기를 누르면 원본 영상의 그 구간만 재생해요 (렌더 안 함).</p>
-  </div>
-  {% endif %}
-
-  <section class="card">
-    <div class="toolbar"><h2>추천 장면 <span class="dim small">{{ scenes|length }}개 · 해설로 묶은 장면 중 킬·오브젝트가 있는 것, 순위·제목·자를 위치는 LLM (코드가 검사)</span></h2></div>
-    {% if not scenes %}<p class="empty">추천 장면이 없어요. "숏폼 후보" 단계를 실행했는지 확인하세요.</p>{% endif %}
-    <ol class="scene-list">
-      {% for s in scenes %}
-      <li class="scene-item">
-        <form method="post" action="{% url 'game_action' game.id %}">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="short">
-          <input type="hidden" name="seg" value="{% if s.clip %}{{ s.clip.start_sec }}~{{ s.clip.end_sec }}{% else %}{{ s.start_sec }}~{{ s.end_sec }}{% endif %}">
-          <input type="hidden" name="seg_full" value="{{ s.start_sec }}~{{ s.end_sec }}">
-          {% for e in s.events %}<input type="hidden" name="event_ids" value="{{ e.id }}">{% endfor %}
-          <div class="scene-head">
-            {% if s.rank %}<b class="rank">{{ s.rank }}위</b>{% endif %}
-            <b class="mono">{{ s.id }}</b>
-            {% if s.clip %}<span class="mono">{{ s.clip.start_sec|tc }} ~ {{ s.clip.end_sec|tc }}</span>
-            <span class="dim">자른 구간 · 장면 전체 {{ s.start_sec|tc }} ~ {{ s.end_sec|tc }} ({{ s.duration_sec|floatformat:0 }}초)</span>
-            {% else %}<span class="mono">{{ s.start_sec|tc }} ~ {{ s.end_sec|tc }}</span>
-            <span class="dim">{{ s.duration_sec|floatformat:0 }}초 · 컷 {{ s.cuts|length }}개</span>{% endif %}
-            {% if s.source %}<span class="pill">{% if s.source == "llm" %}LLM{% elif s.source == "llm+fixed" %}LLM · 코드가 고침{% else %}규칙{% endif %}</span>{% endif %}
-          </div>
-          {% if s.reason %}<p class="scene-reason">{{ s.reason }}</p>{% endif %}
-          {% for w in s.warnings %}<p class="side-red small">⚠ {{ w }}</p>{% endfor %}
-          <ul class="scene-events">
-            {% for e in s.events %}<li><span class="mono">{{ e.game_time|default:"-" }}</span> <b class="side-{{ e.team }}">{{ e.label }}</b> {{ e.who }}{% for t in e.tag_labels %} <span class="pill">{{ t }}</span>{% endfor %}</li>{% endfor %}
-          </ul>
-          <div class="scene-actions">
-            <label class="sr-only" for="title-{{ s.id }}">제목</label>
-            <input id="title-{{ s.id }}" name="title" value="{{ s.title }}" maxlength="30" class="title-input" list="titles-{{ s.id }}">
-            {% if s.titles %}<datalist id="titles-{{ s.id }}">{% for t in s.titles %}<option value="{{ t }}">{% endfor %}</datalist>{% endif %}
-            {% if s.clip %}<label class="check"><input type="checkbox" name="full" value="1"> 장면 전체로</label>{% endif %}
-            {% if preview_url %}<button type="button" class="btn small ghost" data-preview="{% if s.clip %}{{ s.clip.start_sec }}~{{ s.clip.end_sec }}{% else %}{{ s.start_sec }}~{{ s.end_sec }}{% endif %}">미리보기</button>{% endif %}
-            <button class="btn small">만들기</button>
-          </div>
-        </form>
-      </li>
-      {% endfor %}
-    </ol>
-  </section>
-
-  <section class="card">
-    <div class="toolbar"><h2>조건으로 만들기 <span class="dim small">고른 이벤트의 클립(해설 소리 기준 구간)을 이어 붙여요</span></h2></div>
-    <form method="get" class="field-grid short-filter">
-      <input type="hidden" name="tab" value="shorts">
-      <label class="wide">요청 <input type="text" name="q" value="{{ short_q }}" maxlength="200" placeholder="예: 룰러 킬 모음, 한화생명 퍼스트 블러드 (LLM 이 아래 조건을 채워요)"></label>
-      {% if short_query %}<p class="small wide-note">{% if short_query.error %}<span class="side-red">요청을 해석하지 못했어요: {{ short_query.error }}</span>{% else %}<span class="dim">해석한 조건으로 골랐어요. 아래에서 고칠 수 있어요.</span>{% if short_query.note %} <span class="side-red">{{ short_query.note }}</span>{% endif %}{% endif %}</p>{% endif %}
-      <label>킬한 선수
-        <select name="killer"><option value="">전체</option>{% for slot, label in killer_options %}<option value="{{ slot }}"{% if short_filters.killer == slot %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-      </label>
-      <label>종류
-        <select name="type"><option value="">전체</option>{% for v, l in event_type_options %}<option value="{{ v }}"{% if short_filters.type == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-      </label>
-      <label>팀
-        <select name="team"><option value="">전체</option><option value="blue"{% if short_filters.team == "blue" %} selected{% endif %}>블루</option><option value="red"{% if short_filters.team == "red" %} selected{% endif %}>레드</option></select>
-      </label>
-      <label>태그
-        <select name="tag"><option value="">전체</option>{% for v, l in tag_options %}<option value="{{ v }}"{% if short_filters.tag == v %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-      </label>
-      <button class="btn small ghost">적용</button>
-    </form>
-    <form method="post" action="{% url 'game_action' game.id %}">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="short">
-      <table class="table">
-        <thead><tr><th></th><th class="mono">게임</th><th>종류</th><th>선수 (킬 → 데스)</th><th>도움</th><th>위치</th><th class="mono">클립</th><th>화면</th><th></th></tr></thead>
-        <tbody>
-          {% for e in picked %}
-          <tr>
-            <td><input type="checkbox" name="clip" value="{{ e.id }}|{{ e.clip.start_sec }}~{{ e.clip.end_sec }}|{% if e.replay %}{{ e.replay.start_sec }}~{{ e.replay.end_sec }}{% endif %}" checked aria-label="{{ e.game_time|default:'' }} {{ e.label }} 넣기"></td>
-            <td class="mono">{{ e.game_time|default:"-" }}</td>
-            <td><b class="side-{{ e.team }}">{{ e.label }}</b>{% for t in e.tag_labels %} <span class="pill">{{ t }}</span>{% endfor %}</td>
-            <td>{{ e.who|default:"-" }}</td>
-            <td class="dim">{{ e.assists_label|default:"-" }}</td>
-            <td class="dim">{{ e.area_label|default:"-" }}</td>
-            <td class="mono dim">{{ e.clip.start_sec|tc }} ~ {{ e.clip.end_sec|tc }}</td>
-            <td class="dim small">{% if e.on_screen and e.on_screen != "live" %}<span class="side-red">{{ e.on_screen }}</span>{% else %}live{% endif %}{% if e.replay %} · 리플레이 있음{% endif %}</td>
-            <td>{% if preview_url %}<button type="button" class="btn small ghost" data-preview="{{ e.clip.start_sec }}~{{ e.clip.end_sec }}">미리보기</button>{% endif %}</td>
-          </tr>
-          {% empty %}
-          <tr><td colspan="9" class="empty">조건에 맞는 이벤트가 없어요.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      {% if picked %}
-      <div class="scene-actions">
-        {% if has_replay %}<label class="check"><input type="checkbox" name="with_replay" value="1"> 뒤따르는 리플레이 붙이기</label>{% endif %}
-        <label class="sr-only" for="compile-title">제목</label>
-        <input id="compile-title" name="title" value="{{ compile_title }}" placeholder="제목" maxlength="30" class="title-input">
-        <button class="btn small">고른 클립으로 만들기</button>
+  <div class="split hl" id="hl">
+    <section class="split-main stack-sm">
+      <div class="player">
+        {% if preview_url %}<video id="short-player" src="{{ preview_url }}" preload="metadata" playsinline controls></video>
+        {% else %}<div class="player-empty">원본 영상 주소가 없어 재생할 수 없어요</div>{% endif %}
+        {% with s=scenes.0 %}{% if s %}<span class="player-cap" id="hl-cap">{{ s.title }} · 경기 {{ s.game_time|default:"-" }} · {{ s.length|dur }}</span>{% endif %}{% endwith %}
       </div>
-      <p class="dim small">겹치는 구간은 합치고, 같은 구간·제목으로 다시 만들면 렌더하지 않고 이미 만든 숏폼을 보여 줘요. 길이 제한은 없어요.</p>
+      {% if scenes %}
+      <div class="stack-xs">
+        <div class="tl-labels"><span>원본 0:00</span><span>하이라이트에 들어갈 구간</span><span>{{ game.duration_sec|tc }}</span></div>
+        <div class="hl-track">{% for s in scenes %}<span class="hl-mark" data-i="{{ forloop.counter0 }}" style="left: {{ s.left_pct }}%; width: {{ s.width_pct }}%"></span>{% endfor %}</div>
+      </div>
       {% endif %}
-    </form>
-  </section>
-  {% if preview_url %}
+      {% for s in scenes %}
+      <div class="soft-box reason" data-reason="{{ forloop.counter0 }}"{% if not forloop.first %} hidden{% endif %}>
+        <span class="reason-h">이 장면을 고른 이유</span>
+        <p>{{ s.reason|default:"(이유 없음)" }}</p>
+        {% for w in s.warnings %}<p class="side-red small">{{ w }}</p>{% endfor %}
+        <ul class="scene-events">{% for e in s.events %}<li><span class="mono">{{ e.game_time|default:"-" }}</span> <b class="side-{{ e.team }}">{{ e.label }}</b> {{ e.who }}{% for t in e.tag_labels %} <span class="pill">{{ t }}</span>{% endfor %}</li>{% endfor %}</ul>
+        <span class="dim small">{% if s.source == "llm" %}LLM 추천 · {% elif s.source == "llm+fixed" %}LLM 추천, 코드가 구간을 고침 · {% elif s.source %}규칙 · {% endif %}원본 {{ s.span.start_sec|tc }} ~ {{ s.span.end_sec|tc }}{% if s.clip %} (장면 전체 {{ s.start_sec|tc }} ~ {{ s.end_sec|tc }}){% endif %}</span>
+      </div>
+      {% endfor %}
+    </section>
+    <aside class="split-side stack-sm">
+      <div class="stack-xs">
+        <span class="field-label">하이라이트 길이</span>
+        <div class="chips" id="hl-len">{% for sec, label in lengths %}<button type="button" class="chip" data-sec="{{ sec }}" aria-pressed="{% if sec == 180 %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}</div>
+      </div>
+      <p class="dim small hl-note">AI 추천 순 · 장면을 누르면 그 구간만 재생해요</p>
+      {% if not scenes %}<p class="empty">추천 장면이 없어요. "추천 장면" 단계를 실행했는지 확인하세요.</p>{% endif %}
+      <ol class="pick-list">
+        {% for s in scenes %}
+        <li class="pick-row{% if forloop.first %} is-sel{% endif %}" data-i="{{ forloop.counter0 }}" data-a="{{ s.span.start_sec }}" data-b="{{ s.span.end_sec }}" data-cap="{{ s.title }} · 경기 {{ s.game_time|default:'-' }} · {{ s.length|dur }}">
+          <input type="checkbox" class="pick-box" name="scene" value="{{ s.span.start_sec }}~{{ s.span.end_sec }}|{{ s.event_ids }}" checked aria-label="{{ s.title }} 넣기">
+          <button type="button" class="pick-main">
+            <span class="pick-thumb">{% if preview_url %}{% include "web/_thumb.html" with src=preview_url t=s.thumb_sec %}{% endif %}<em class="mono">{{ s.length|dur }}</em></span>
+            <span class="pick-text"><span class="dim small">#{{ s.rank|default:forloop.counter }} · 경기 {{ s.game_time|default:"-" }}</span><b>{{ s.title }}</b></span>
+          </button>
+        </li>
+        {% endfor %}
+      </ol>
+      {% if scenes %}
+      <div class="sum-box stack-xs">
+        <div class="row-between"><span>고른 장면 <b id="hl-count">{{ scenes|length }}개</b></span><b class="mono" id="hl-total"></b></div>
+        <span class="dim small" id="hl-fit"></span>
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+
+
   <script>
   (() => {
     const player = document.getElementById("short-player");
-    const note = document.getElementById("short-player-note");
+    const mmss = s => { const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
     let stopAt = null;
-    const tc = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-    document.querySelectorAll("[data-preview]").forEach(btn => btn.addEventListener("click", () => {
-      const [a, b] = btn.dataset.preview.split("~").map(Number);
-      stopAt = b;
-      player.currentTime = a;
-      player.play();
-      note.textContent = `미리보기 ${tc(a)} ~ ${tc(b)} (${Math.round(b - a)}초)`;
-      player.scrollIntoView({block: "nearest", behavior: "smooth"});
-    }));
-    player.addEventListener("timeupdate", () => {
+    const play = (a, b) => { if (!player) return; stopAt = b; player.currentTime = a; player.play(); };
+    if (player) player.addEventListener("timeupdate", () => {
       if (stopAt !== null && player.currentTime >= stopAt) { player.pause(); stopAt = null; }
     });
+    document.querySelectorAll("[data-preview]").forEach(btn => btn.addEventListener("click", () => {
+      const [a, b] = btn.dataset.preview.split("~").map(Number);
+      play(a, b);
+      if (player) player.scrollIntoView({block: "nearest", behavior: "smooth"});
+    }));
+    // 하이라이트: 체크한 장면 합계와 고른 길이 비교, 장면을 누르면 그 구간 재생 + 고른 이유
+    const root = document.getElementById("hl");
+    if (!root) return;
+    const rows = [...root.querySelectorAll(".pick-row")];
+    const cap = document.getElementById("hl-cap");
+    let target = 180;
+    const update = () => {
+      let n = 0, sum = 0;
+      rows.forEach(r => {
+        const on = r.querySelector(".pick-box").checked;
+        r.classList.toggle("is-off", !on);
+        const mark = root.querySelector(`.hl-mark[data-i="${r.dataset.i}"]`);
+        if (mark) mark.hidden = !on;
+        if (on) { n++; sum += r.dataset.b - r.dataset.a; }
+      });
+      const diff = sum - target;
+      const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+      set("hl-count", `${n}개`);
+      set("hl-total", mmss(sum));
+      set("hl-fit", Math.abs(diff) < 15 ? "고른 길이에 맞아요"
+        : diff > 0 ? `${mmss(diff)} 길어요 · 순위가 낮은 장면부터 빼 보세요` : `${mmss(-diff)} 짧아요 · 추천 장면을 더 넣어 보세요`);
+    };
+    rows.forEach(r => {
+      r.querySelector(".pick-box").addEventListener("change", update);
+      r.querySelector(".pick-main").addEventListener("click", () => {
+        rows.forEach(x => x.classList.toggle("is-sel", x === r));
+        root.querySelectorAll("[data-reason]").forEach(x => { x.hidden = x.dataset.reason !== r.dataset.i; });
+        if (cap) cap.textContent = r.dataset.cap;
+        play(+r.dataset.a, +r.dataset.b);
+      });
+    });
+    root.querySelectorAll("#hl-len .chip").forEach(chip => chip.addEventListener("click", () => {
+      target = +chip.dataset.sec;
+      root.querySelectorAll("#hl-len .chip").forEach(x => x.setAttribute("aria-pressed", String(x === chip)));
+      update();
+    }));
+    update();
   })();
   </script>
   {% endif %}
-  {% endif %}
-  <h2 class="short-head">만든 숏폼 {% if shorts_pending %}<span class="dim small">· 렌더 중, 3초마다 새로고침</span>{% endif %}</h2>
-  {% if not shorts %}<p class="empty">아직 만든 숏폼이 없어요.</p>{% endif %}
-  <div class="short-grid">
-    {% for x in shorts %}
-    <figure class="short-card is-{{ x.status }}">
-      {% if x.video_url %}<video src="{{ x.video_url }}#t=0.5" controls preload="metadata" playsinline></video>
-      {% else %}<div class="short-wait">{{ x.status_label }}</div>{% endif %}
-      <figcaption>
-        <span><b>{{ x.title|default:"(제목 없음)" }}</b></span>
-        <span>{{ x.status_label }} · <span class="mono">{{ x.duration_sec|floatformat:0 }}초</span>{% if x.event_ids %} · 이벤트 {{ x.event_ids|join:", " }}{% endif %}</span>
-        {% if x.bgm %}<span class="dim small">BGM {{ x.bgm.title }}</span>{% endif %}
-        <span class="dim small">{% if x.render_sec %}렌더 {{ x.render_sec|floatformat:1 }}초 · {% endif %}시도 {{ x.attempts }}번{% if x.video_url %} · <a href="{{ x.video_url }}" download>mp4</a>{% endif %}</span>
-        {% if x.error %}<span class="side-red small">{{ x.error }}</span>{% endif %}
-      </figcaption>
-    </figure>
-    {% endfor %}
-  </div>
   {% else %}
   <div class="toolbar">
     <span class="tabs">
@@ -285,6 +273,7 @@
     </span>
   </div>
   <pre class="json">{{ raw }}</pre>
+  {% endif %}
   {% endif %}
 </main>
 {% endblock %}

@@ -1,0 +1,50 @@
+{% extends "web/base.html" %}
+{% load fmt %}
+{% block title %}하이라이트 스튜디오{% endblock %}
+{% block body_class %}intro-body{% endblock %}
+{% block header %}{% endblock %}
+{% block content %}
+<main class="intro">
+  <nav class="intro-nav" aria-label="메뉴">
+    <a href="{% url 'home' %}">내 영상</a>
+  </nav>
+
+  <section class="intro-copy">
+    <h1 class="intro-title">하이라이트<br>스튜디오</h1>
+    <hr class="intro-rule">
+    <p class="intro-sub">LoL 중계 영상 한 편을 올리면<br>하이라이트가 됩니다</p>
+    <ol class="intro-flow">
+      <li><b>영상 올리기</b><span>중계 녹화본 한 세트</span></li>
+      <li><b>장면 읽기</b><span>장면 전환 · 받아쓰기 · 킬 이벤트</span></li>
+      <li><b>장면 고르기</b><span>LLM 이 순위와 이유를 붙여 추천</span></li>
+      <li><b>이어 붙이기</b><span>고른 장면을 시간순으로</span></li>
+    </ol>
+    <div class="intro-cta">
+      <a class="btn" href="{% url 'game_new' %}">영상 올리기</a>
+      <a class="btn ghost" href="{% url 'home' %}">내 영상 보기</a>
+    </div>
+  </section>
+
+  {% if hero %}
+  <figure class="intro-shot" aria-label="최근 분석한 세트의 추천 장면">
+    {% with s=hero.top.0 %}
+    <div class="intro-player">
+      {% if hero.video_url %}{% include "web/_thumb.html" with src=hero.video_url t=s.thumb_sec %}{% endif %}
+      <span class="intro-cap">#1 · {{ s.title }} · 경기 {{ s.game_time|default:"-" }} · {{ s.length|dur }}</span>
+    </div>
+    {% endwith %}
+    <ol class="intro-picks">
+      {% for s in hero.top %}
+      <li>
+        <span class="pick-thumb">{% if hero.video_url %}{% include "web/_thumb.html" with src=hero.video_url t=s.thumb_sec %}{% endif %}<em class="mono">{{ s.length|dur }}</em></span>
+        <span class="pick-text"><span class="dim small">#{{ s.rank|default:forloop.counter }} · 경기 {{ s.game_time|default:"-" }}</span><b>{{ s.title }}</b></span>
+      </li>
+      {% endfor %}
+    </ol>
+    <figcaption><b>{{ hero.teams.0.team }} vs {{ hero.teams.1.team }}</b> · {{ hero.label }} · 추천 장면 {{ hero.scenes|length }}개</figcaption>
+  </figure>
+  {% endif %}
+
+  <p class="intro-foot">LoL 중계 하이라이트 자동 편집 · 창의학기 프로젝트</p>
+</main>
+{% endblock %}

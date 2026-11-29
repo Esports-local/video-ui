@@ -42,3 +42,12 @@ def static_v(path):
     from django.templatetags.static import static
     found = finders.find(path)
     return f"{static(path)}?v={int(os.path.getmtime(found)) if found else 0}"
+
+
+@register.filter
+def dur(seconds):
+    """초 → 0:28 (분은 0 채우지 않음). 숏폼·장면 길이"""
+    if seconds is None:
+        return "-"
+    m, s = divmod(int(round(float(seconds))), 60)
+    return f"{m}:{s:02d}"

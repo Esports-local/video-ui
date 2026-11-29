@@ -1,54 +1,75 @@
 {% extends "web/base.html" %}
 {% load fmt %}
-{% block title %}영상 추가 · LoL 중계 번역{% endblock %}
-{% block bar %}<span class="crumb">영상 추가</span>{% endblock %}
+{% block title %}영상 올리기 · 하이라이트 스튜디오{% endblock %}
 {% block content %}
-<main class="narrow">
-  <h1 class="page-title">영상 추가</h1>
-  <p class="dim">vod 폴더의 영상 중 <strong>1920x1080, 소리 있는 영상</strong>만 고를 수 있어요. 고르면 바로 분석을 시작해요.</p>
+<main class="narrow form-page">
+  <div class="page-head">
+    <a class="back" href="{% url 'home' %}">← 내 영상</a>
+    <h1 class="page-title">영상 올리기</h1>
+  </div>
   {% if error %}<p class="notice is-error">{{ error }}</p>{% endif %}
-  <form method="post" class="form-card">
+  <form method="post" class="stack">
     {% csrf_token %}
-    <h2>영상</h2>
-    <table class="table pick">
-      <thead><tr><th></th><th>파일</th><th class="right">길이</th><th>해상도</th><th class="right">크기</th><th></th></tr></thead>
-      <tbody>
+    <section class="stack-sm">
+      <h2 class="sec-title">영상 고르기</h2>
+      <p class="sec-note">vod 폴더의 영상 중 <b>1920×1080, 소리 있는 mp4</b>만 고를 수 있어요. 고르면 바로 분석을 시작해요.</p>
+      <ul class="src-list">
         {% for s in sources %}
-        <tr class="{% if not s.selectable %}is-disabled{% endif %}">
-          <td><input type="radio" name="video" value="{{ s.name }}" id="v{{ forloop.counter }}" required
-                     {% if not s.selectable %}disabled{% elif form.video == s.name %}checked{% endif %}></td>
-          <td><label for="v{{ forloop.counter }}">{{ s.name }}</label></td>
-          <td class="right mono">{{ s.duration_sec|tc }}</td>
-          <td class="mono">{{ s.width }}x{{ s.height }}</td>
-          <td class="right mono">{{ s.size_bytes|filesizeformat }}</td>
-          <td class="small">{% if not s.selectable %}<span class="reason" title="{{ s.reason }}">{% if "1920x1080" in s.reason %}해상도 안 맞음{% else %}{{ s.reason }}{% endif %}</span>{% elif s.game_id %}<a href="{% url 'game' s.game_id %}">이미 등록됨, 보기</a>{% endif %}</td>
-        </tr>
+        <li>
+          <label class="src{% if not s.selectable %} is-disabled{% endif %}">
+            <input type="radio" name="video" value="{{ s.name }}" required
+                   {% if not s.selectable %}disabled{% elif form.video == s.name %}checked{% endif %}>
+            <span class="src-name">{{ s.name }}</span>
+            <span class="src-meta mono">{{ s.duration_sec|tc }} · {{ s.width }}×{{ s.height }} · {{ s.size_bytes|filesizeformat }}</span>
+            {% if not s.selectable %}<span class="reason" title="{{ s.reason }}">{% if "1920x1080" in s.reason %}해상도 안 맞음{% else %}{{ s.reason }}{% endif %}</span>{% elif s.game_id %}<a class="src-link" href="{% url 'game' s.game_id %}">이미 올림, 보기</a>{% endif %}
+          </label>
+        </li>
         {% empty %}
-        <tr><td colspan="6" class="dim">vod 폴더에 영상이 없어요.</td></tr>
+        <li class="src-empty">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <b>vod 폴더에 영상이 없어요</b><span>mp4 · 1920×1080</span>
+        </li>
         {% endfor %}
-      </tbody>
-    </table>
+      </ul>
+    </section>
 
-    <h2>정보</h2>
-    <div class="fields">
-      <label>영상 이름<input type="text" name="title" value="{{ form.title|default:'' }}" placeholder="비우면 파일 이름"></label>
-      <label>해설 언어
-        <select name="language">
-          <option value="ko"{% if form.language != "en" %} selected{% endif %}>한국어</option>
-          <option value="en"{% if form.language == "en" %} selected{% endif %}>영어</option>
-        </select>
-      </label>
-      <label>op.gg 경기 번호<input type="number" name="match" value="{{ form.match|default:'' }}" placeholder="예: 32706"></label>
-      <label>세트<input type="number" name="set" min="1" max="5" value="{{ form.set|default:'' }}" placeholder="예: 2"></label>
-    </div>
-    <p class="dim small">경기 번호는 esports.op.gg/matches/<b>32706</b>/… 주소의 숫자예요. 처음 보는 경기면 op.gg에서 경기 정보를 가져와요. 비워도 돼요.</p>
+    <section class="stack-sm">
+      <h2 class="sec-title">어떤 영상인가요?</h2>
+      <p class="sec-note">장르마다 중요한 장면을 찾는 단서가 달라요. 받아쓰기·장면 나누기·추천·하이라이트 만들기는 같아요.</p>
+      <div class="genre-pick">
+        {% for g in genres %}
+        <label class="genre"><input type="radio" name="genre" value="{{ g.key }}"{% if genre == g.key %} checked{% endif %}><b>{{ g.label }}</b><span>{{ g.clue }}</span></label>
+        {% endfor %}
+      </div>
+    </section>
 
-    <h2>분석 단계</h2>
-    <div class="checks">
-      {% for key, label in run_stages %}<label><input type="checkbox" name="stages" value="{{ key }}" checked> {{ label }}</label>{% endfor %}
-    </div>
-    <p class="dim small">17분 영상 기준 화면 OCR 약 12분, 받아쓰기 약 13분.</p>
-    <button class="btn" type="submit">분석 시작</button>
+    <section class="stack-sm">
+      <label class="field">제목<input type="text" name="title" value="{{ form.title|default:'' }}" placeholder="비우면 파일 이름"></label>
+      <div class="field-row if-drama">
+        <label class="field grow">작품 찾기 <span class="dim">(TMDB)</span><input type="search" name="tmdb_query" value="{{ form.tmdb_query|default:'' }}" placeholder="작품 이름"></label>
+        <label class="field">회차<input type="number" name="episode" min="1" value="{{ form.episode|default:'' }}" placeholder="1"></label>
+      </div>
+      <p class="sec-note if-drama">작품을 고르면 출연진과 배우 사진을 불러와 등장인물 얼굴에 이름을 자동으로 붙여요.</p>
+      <div class="field-row if-lol">
+        <label class="field">경기 <span class="dim">(op.gg 경기 번호)</span><input type="number" name="match" value="{{ form.match|default:'' }}" placeholder="32706"></label>
+        <label class="field">세트<input type="number" name="set" min="1" max="5" value="{{ form.set|default:'' }}" placeholder="1"></label>
+      </div>
+      <p class="sec-note if-lol">경기 번호는 esports.op.gg/matches/<b>32706</b>/… 주소의 숫자예요. 넣으면 선수·킬 정보를 op.gg 에서 가져와요. 비워도 돼요.</p>
+      <input type="hidden" name="language" value="ko">
+      <p class="sec-note">언어: 한국어</p>
+    </section>
+
+    {% for g in genres %}{% if g.run_stages|length > 1 %}
+    <details class="more if-{{ g.key }}">
+      <summary>분석 단계 고르기 <span class="dim">({{ g.label }})</span></summary>
+      <div class="checks">
+        {% for key, label, on in g.run_stages %}<label><input type="checkbox" name="stages_{{ g.key }}" value="{{ key }}"{% if on %} checked{% endif %}> {{ label }}</label>{% endfor %}
+      </div>
+      {% if g.key == "lol" %}<p class="sec-note">17분 영상 기준 화면 OCR 약 12분, 받아쓰기 약 13분.</p>{% endif %}
+    </details>
+    {% endif %}{% endfor %}
+
+    <button class="btn btn-block" type="submit">분석 시작</button>
   </form>
 </main>
 {% endblock %}
