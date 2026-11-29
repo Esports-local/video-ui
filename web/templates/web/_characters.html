@@ -1,23 +1,6 @@
-{% extends "web/base.html" %}
-{% block title %}등장인물 확인 · {{ game.title }}{% endblock %}
-{% block content %}
-<main class="narrow">
-  {% if msg %}<p class="notice is-error">{{ msg }}</p>{% endif %}
-  <div class="page-head chars-head">
-    <div class="stack-xs">
-      <a class="back" href="{% url 'game' game.id %}">← {{ game.title }}{% if game.episode %} {{ game.episode }}화{% endif %}</a>
-      <h1 class="page-title">등장인물 확인</h1>
-      <p class="lead">영상 속 얼굴을 TMDB 출연진 사진과 비교해 이름을 붙였어요. 틀린 것과 못 맞춘 것만 고쳐 주세요.</p>
-    </div>
-    {% if faces %}
-    <div class="chars-actions">
-      <a class="btn ghost" href="{% url 'game' game.id %}?tab=shorts">나중에</a>
-      <a class="btn" href="{% url 'game' game.id %}?tab=shorts">확인하고 추천 장면 보기</a>
-    </div>
-    {% endif %}
-  </div>
-
-  {% if not data %}
+{# 영상 상세의 등장인물 탭 (드라마). 뷰 _characters_context #}
+<p class="lead">영상 속 얼굴을 TMDB 출연진 사진과 비교해 이름을 붙였어요. 틀린 것과 못 맞춘 것만 고쳐 주세요.</p>
+{% if not data %}
   <p class="empty">아직 얼굴 분석 결과가 없어요. 분석이 끝나면 등장인물마다 배우 이름이 붙어요.</p>
   {% elif not faces %}
   <p class="empty">영상에서 찾은 얼굴이 없어요.</p>
@@ -55,5 +38,3 @@
   </ul>
   <p class="dim small-note">출연진·배우 사진: TMDB{% if data.tmdb %} · {{ data.tmdb.name }}{% endif %}</p>
   {% endif %}
-</main>
-{% endblock %}

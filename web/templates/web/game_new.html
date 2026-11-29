@@ -8,8 +8,18 @@
     <h1 class="page-title">영상 올리기</h1>
   </div>
   {% if error %}<p class="notice is-error">{{ error }}</p>{% endif %}
+  <section class="stack-sm">
+    <h2 class="sec-title">어떤 영상인가요?</h2>
+    <p class="sec-note">장르마다 중요한 장면을 찾는 단서와 입력하는 정보가 달라요.</p>
+    <nav class="genre-pick" aria-label="장르">
+      {% for g in genres %}
+      <a class="genre" href="?genre={{ g.key }}"{% if genre.key == g.key %} aria-current="page"{% endif %}><b>{{ g.label }}</b><span>{{ g.clue }}</span></a>
+      {% endfor %}
+    </nav>
+  </section>
   <form method="post" class="stack">
     {% csrf_token %}
+    <input type="hidden" name="genre" value="{{ genre.key }}">
     <section class="stack-sm">
       <h2 class="sec-title">영상 고르기</h2>
       <p class="sec-note">vod 폴더의 영상 중 <b>1920×1080, 소리 있는 mp4</b>만 고를 수 있어요. 고르면 바로 분석을 시작해요.</p>
@@ -34,40 +44,28 @@
     </section>
 
     <section class="stack-sm">
-      <h2 class="sec-title">어떤 영상인가요?</h2>
-      <p class="sec-note">장르마다 중요한 장면을 찾는 단서가 달라요. 받아쓰기·장면 나누기·추천·하이라이트 만들기는 같아요.</p>
-      <div class="genre-pick">
-        {% for g in genres %}
-        <label class="genre"><input type="radio" name="genre" value="{{ g.key }}"{% if genre == g.key %} checked{% endif %}><b>{{ g.label }}</b><span>{{ g.clue }}</span></label>
+      <h2 class="sec-title">{{ genre.label }} 정보</h2>
+      <label class="field">제목<input type="text" name="title" value="{{ form.title|default:'' }}" placeholder="비우면 파일 이름"></label>
+      {% if fields %}
+      <div class="field-row">
+        {% for x in fields %}
+        <label class="field{% if x.grow %} grow{% endif %}">{{ x.label }}{% if x.hint %} <span class="dim">({{ x.hint }})</span>{% endif %}<input type="{{ x.type }}" name="{{ x.name }}" value="{{ x.value }}"{% if x.placeholder %} placeholder="{{ x.placeholder }}"{% endif %}{% if x.min %} min="{{ x.min }}"{% endif %}{% if x.max %} max="{{ x.max }}"{% endif %}></label>
         {% endfor %}
       </div>
-    </section>
-
-    <section class="stack-sm">
-      <label class="field">제목<input type="text" name="title" value="{{ form.title|default:'' }}" placeholder="비우면 파일 이름"></label>
-      <div class="field-row if-drama">
-        <label class="field grow">작품 찾기 <span class="dim">(TMDB)</span><input type="search" name="tmdb_query" value="{{ form.tmdb_query|default:'' }}" placeholder="작품 이름"></label>
-        <label class="field">회차<input type="number" name="episode" min="1" value="{{ form.episode|default:'' }}" placeholder="1"></label>
-      </div>
-      <p class="sec-note if-drama">작품을 고르면 출연진과 배우 사진을 불러와 등장인물 얼굴에 이름을 자동으로 붙여요.</p>
-      <div class="field-row if-lol">
-        <label class="field">경기 <span class="dim">(op.gg 경기 번호)</span><input type="number" name="match" value="{{ form.match|default:'' }}" placeholder="32706"></label>
-        <label class="field">세트<input type="number" name="set" min="1" max="5" value="{{ form.set|default:'' }}" placeholder="1"></label>
-      </div>
-      <p class="sec-note if-lol">경기 번호는 esports.op.gg/matches/<b>32706</b>/… 주소의 숫자예요. 넣으면 선수·킬 정보를 op.gg 에서 가져와요. 비워도 돼요.</p>
-      <input type="hidden" name="language" value="ko">
+      {% endif %}
+      {% if note %}<p class="sec-note">{{ note }}</p>{% endif %}
       <p class="sec-note">언어: 한국어</p>
     </section>
 
-    {% for g in genres %}{% if g.run_stages|length > 1 %}
-    <details class="more if-{{ g.key }}">
-      <summary>분석 단계 고르기 <span class="dim">({{ g.label }})</span></summary>
+    {% if genre.run_stages|length > 1 %}
+    <details class="more">
+      <summary>분석 단계 고르기 <span class="dim">({{ genre.label }}, 기본으로 체크된 단계를 돌려요)</span></summary>
       <div class="checks">
-        {% for key, label, on in g.run_stages %}<label><input type="checkbox" name="stages_{{ g.key }}" value="{{ key }}"{% if on %} checked{% endif %}> {{ label }}</label>{% endfor %}
+        {% for key, label, on in genre.run_stages %}<label><input type="checkbox" name="stages" value="{{ key }}"{% if on %} checked{% endif %}> {{ label }}</label>{% endfor %}
       </div>
-      {% if g.key == "lol" %}<p class="sec-note">17분 영상 기준 화면 OCR 약 12분, 받아쓰기 약 13분.</p>{% endif %}
+      {% if genre.key == "lol" %}<p class="sec-note">17분 영상 기준 화면 OCR 약 12분, 받아쓰기 약 13분.</p>{% endif %}
     </details>
-    {% endif %}{% endfor %}
+    {% endif %}
 
     <button class="btn btn-block" type="submit">분석 시작</button>
   </form>

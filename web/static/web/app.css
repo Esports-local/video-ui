@@ -721,14 +721,11 @@ details.more .dim { font-weight: 400; }
 .genre-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 640px) { .genre-pick { grid-template-columns: 1fr; } }
 .genre { position: relative; display: flex; flex-direction: column; gap: 6px; min-height: 108px; padding: 16px; border: 1px solid var(--rule); border-radius: 12px; cursor: pointer; }
-.genre input { position: absolute; opacity: 0; pointer-events: none; }
 .genre b { font-size: 16px; }
 .genre span { font-size: 13px; color: var(--ink2); line-height: 1.5; }
-.genre:has(input:checked) { border: 2px solid var(--ink); padding: 15px; }
-.genre:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
-.form-page:not(:has(input[name=genre][value=drama]:checked)) .if-drama,
-.form-page:not(:has(input[name=genre][value=lol]:checked)) .if-lol,
-.form-page:not(:has(input[name=genre][value=variety]:checked)) .if-variety { display: none; }
+a.genre { color: var(--ink); text-decoration: none; }
+.genre[aria-current=page] { border: 2px solid var(--ink); padding: 15px; }
+.genre:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .field.grow { flex: 3 1 0; }
 .field.lang { max-width: 200px; }
 .genre-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }

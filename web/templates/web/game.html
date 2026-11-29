@@ -18,7 +18,6 @@
     {% if not running %}
     <nav class="utabs" aria-label="보기">
       {% for key, label in tabs %}<a href="?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
-      {% if game.genre == "drama" %}<a href="{% url 'characters' game.id %}">등장인물</a>{% endif %}
     </nav>
     {% endif %}
   </div>
@@ -99,6 +98,8 @@
   {% else %}
   <p class="notice is-error">{{ tab_error }}</p>
   {% endif %}
+  {% elif tab == "characters" %}
+  {% include "web/_characters.html" %}
   {% elif tab == "lines" %}
   <div class="review-head card">
     <div class="review-progress">

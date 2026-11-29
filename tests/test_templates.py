@@ -44,19 +44,31 @@ GENRE_DEFS = [{"key": "lol", "stages": ["header", "asr", "evaluate"], "runnable"
 class GenreStagesTest(SimpleTestCase):
     """장르별 단계는 api GET /genres 를 따른다. 진행 화면은 progress 의 단계를 진행 중으로 표시한다."""
 
-    def test_new_sends_only_picked_genre_stages(self, _):
+    def test_new_sends_only_picked_genre_fields(self, _):
         with mock.patch("web.views.api.create_game", return_value={"id": 1}) as create:
-            self.client.post("/games/new/", {"video": "a.mp4", "genre": "drama", "stages_lol": ["header"]})
-            self.assertIsNone(create.call_args.args[0]["stages"])  # 숨긴 LoL 칸은 안 보냄 → api 기본 단계
-            self.client.post("/games/new/", {"video": "a.mp4", "genre": "lol", "stages_lol": ["asr"], "stages_drama": ["asr"]})
-            self.assertEqual(create.call_args.args[0]["stages"], ["asr"])
+            # 드라마 탭: 다른 장르 칸(match)을 섞어 보내도 드라마 칸만 간다
+            self.client.post("/games/new/", {"video": "a.mp4", "genre": "drama", "tmdb_query": " 작품 ", "episode": "3",
+                                             "match": "32706", "stages": ["asr"]})
+            body = create.call_args.args[0]
+            self.assertEqual((body["genre"], body["tmdb_query"], body["episode"], body["stages"]), ("drama", "작품", "3", ["asr"]))
+            self.assertNotIn("match", body)
+            self.client.post("/games/new/", {"video": "a.mp4", "genre": "lol", "match": "32706", "set": "", "tmdb_query": "x"})
+            body = create.call_args.args[0]
+            self.assertEqual((body["genre"], body["match"], body["set"], body["stages"]), ("lol", "32706", None, None))
+            self.assertNotIn("tmdb_query", body)
 
-    def test_new_form_renders_genre_pickers(self, _):
+    def test_new_form_tab_per_genre(self, _):
         with mock.patch("web.views.api.list_sources", return_value=[]):
-            r = self.client.get("/games/new/")
-        self.assertContains(r, 'name="stages_lol" value="header" checked')
-        self.assertContains(r, 'name="stages_drama" value="asr" checked')
-        self.assertNotContains(r, 'name="stages_drama" value="roi_ocr"')
+            drama = self.client.get("/games/new/")  # 기본 드라마 탭
+            lol = self.client.get("/games/new/?genre=lol")
+            bad = self.client.get("/games/new/?genre=xx")
+        self.assertContains(drama, 'name="tmdb_query"')
+        self.assertNotContains(drama, 'name="match"')
+        self.assertContains(drama, 'name="stages" value="asr" checked')
+        self.assertContains(lol, 'name="match"')
+        self.assertNotContains(lol, 'name="tmdb_query"')
+        self.assertContains(lol, 'name="stages" value="header" checked')
+        self.assertEqual(bad.context["genre"]["key"], "drama")
 
     def test_run_stages_from_genre_def(self, _):
         self.assertEqual([k for k, _, _ in _run_stages(GENRE_DEFS[1])], ["preprocess", "asr"])
@@ -71,3 +83,63 @@ class GenreStagesTest(SimpleTestCase):
             r = self.client.get("/games/1/")
         self.assertEqual(r.context["current_no"], 2)
         self.assertContains(r, "진행 중")
+
+
+DRAMA_GAME = {"id": 2, "title": "드라마 1화", "genre": "drama", "analyze_status": "done", "match": None, "video": "d.mp4",
+              "error": None, "duration_sec": 60, "progress": None, "episode": 1,
+              "stages": [{"stage": "preprocess", "status": "done", "elapsed_sec": 3},
+                         {"stage": "asr", "status": "done", "elapsed_sec": 9},
+                         {"stage": "characters", "status": "done", "elapsed_sec": None}]}
+FACES = {"tmdb": {"id": 1, "name": "작품"}, "cast": [{"id": 7, "role": "주인공", "actor": "배우", "photo_url": None}],
+         "faces": [{"id": "F1", "thumb_url": None, "scene_count": 3, "score": 0.9, "state": "auto",
+                    "cast": {"id": 7, "role": "주인공", "actor": "배우", "photo_url": None}}]}
+
+
+@mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
+class GenreTabsTest(SimpleTestCase):
+    """영상 상세 탭은 장르 단계 목록을 따른다 (드라마: 등장인물 · 대사 검수 · 원본 JSON)."""
+
+    def test_drama_tabs_and_characters_inside(self, _):
+        with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
+             mock.patch("web.views.api.get_game_characters", return_value=FACES):
+            r = self.client.get("/games/2/")
+        self.assertEqual([k for k, _ in r.context["tabs"]], ["characters", "lines", "json"])
+        self.assertEqual(r.context["tab"], "characters")  # 첫 탭
+        self.assertContains(r, "주인공")
+        self.assertNotContains(r, "?tab=shorts")
+        self.assertNotContains(r, "?tab=cuts")
+
+    def test_drama_ignores_lol_tab_and_json_stages(self, _):
+        with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
+             mock.patch("web.views.api.get_game_characters", side_effect=ApiError("없음", 404)), \
+             mock.patch("web.views.api.get_game_analysis", return_value={"stage": "asr"}):
+            r = self.client.get("/games/2/?tab=cuts")
+            self.assertEqual(r.context["tab"], "characters")
+            self.assertContains(r, "아직 얼굴 분석 결과가 없어요")
+            r = self.client.get("/games/2/?tab=json&stage=roi_ocr")
+        self.assertEqual((r.context["json_stages"], r.context["stage"]), (["asr", "preprocess", "characters"], "asr"))
+
+    def test_old_characters_url_redirects(self, _):
+        r = self.client.get("/games/2/characters/")
+        self.assertRedirects(r, "/games/2/?tab=characters", fetch_redirect_response=False)
+
+
+class CardNextTest(SimpleTestCase):
+    """내 영상 카드의 다음에 할 일: 장르 단계에 맞게."""
+
+    def card(self, stages, lines=(), runnable=("preprocess", "asr")):
+        from web.views import _card
+        g = {"id": 2, "genre": "drama", "analyze_status": "done", "duration_sec": 60}
+        detail = {**DRAMA_GAME, "stages": [{"stage": s, "status": st, "elapsed_sec": None} for s, st in stages]}
+        with mock.patch("web.views.api.get_game", return_value=detail), \
+             mock.patch("web.views.api.get_game_lines", return_value=list(lines)):
+            _card(g, list(runnable))
+        return g["next"]
+
+    def test_drama(self):
+        done_line = {"review": {"reviewed": True}}
+        self.assertEqual(self.card([("preprocess", "pending"), ("asr", "pending"), ("characters", "pending")]), "분석 단계를 실행하세요")
+        self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("characters", "pending")], [{"review": None}]), "대사 검수 1줄 남음")
+        # 돌릴 수 있는 단계는 다 돌았고 검수도 끝: characters(아직 실행 못 함)가 남아도 "실행하세요"라고 하지 않는다
+        self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("characters", "pending")], [done_line]), "검수 끝")
+        self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("characters", "done")], [done_line]), "등장인물 확인")
