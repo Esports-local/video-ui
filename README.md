@@ -34,7 +34,7 @@ LoL 중계 분석 → 숏폼 프로젝트의 **화면 (Django 템플릿)**. 자�
 | 파일 | 내용 |
 |---|---|
 | `web/api_client.py` | api 호출은 여기에만 (함수마다 docstring 에 `GET /경로`) |
-| `web/views.py` | 화면 뷰 |
+| `web/views.py` | 운영 화면 뷰 |
 | `web/templates/web/` | 템플릿 (`game.html` 세트 화면, `_cuts.html` 컷 탭 …) |
 | `web/static/web/` | `app.css`, 컷 탭 재생·타임라인·단축키 `cuts.js` |
 
