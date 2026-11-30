@@ -46,8 +46,7 @@ LINE_FILTERS = [("", "전체"), ("unreviewed", "미검수 (X)"), ("edited", "고
 # 장르 이름표·설명 (화면 문구만). 어떤 장르가 있고 장르마다 어떤 단계를 돌리는지는 api GET /genres 가 기준.
 # api 가 genre 를 안 주면 LoL 중계로 본다
 GENRES = [("lol", "LoL 중계", "킬 피드 · 점수판 · 해설로 장면을 찾아요"),
-          ("drama", "드라마", "등장인물 · 대사 흐름으로 장면을 찾아요"),
-          ("variety", "예능", "웃음 · 반응 · 자막으로 장면을 찾아요")]
+          ("drama", "드라마", "등장인물 · 대사 흐름으로 장면을 찾아요")]
 GENRE_LABELS = {k: v for k, v, _ in GENRES}
 GENRE_CLUES = {k: c for k, _, c in GENRES}
 
@@ -86,7 +85,6 @@ GENRE_FORMS = {
     "drama": {"fields": [{"name": "tmdb_query", "label": "작품 찾기", "hint": "TMDB", "type": "search", "placeholder": "작품 이름", "grow": True},
                          {"name": "episode", "label": "회차", "type": "number", "placeholder": "1", "min": 1}],
               "note": "작품을 고르면 출연진과 배우 사진을 불러와 등장인물 얼굴에 이름을 자동으로 붙여요."},
-    "variety": {"fields": [], "note": "예능은 아직 받아쓰기까지만 해요. 웃음·반응·자막 단서는 준비 중이에요."},
 }
 DEFAULT_UPLOAD_GENRE = "drama"
 
