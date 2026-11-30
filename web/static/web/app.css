@@ -805,3 +805,41 @@ a.genre { color: var(--ink); text-decoration: none; }
 .bar-tool { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--rule); color: var(--pencil); font-size: 13px; }
 .bar-tool:hover { color: var(--ink); text-decoration: none; }
 .bar-tool[aria-current] { color: var(--ink); border-color: var(--ink); font-weight: 700; }
+
+/* 숏폼 만들기 탭 (12-01 시안 B: 3단 작업대 — 장면 고르기 · 세로 미리보기 · 만든 숏폼) */
+.mk-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr) minmax(240px, 300px); gap: 24px; align-items: start; margin-top: 8px; }
+.mk-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mk-h { font-size: 14px; margin: 0; }
+.mk-col > p { margin: 0; }
+.mk-scene { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 12px; border: 1.5px solid var(--rule); background: var(--paper); }
+.mk-scene.is-on { border-color: var(--ink); }
+.mk-scene input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; }
+.mk-scene-main { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.mk-scene-main:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 4px; }
+.mk-scene-main b { font-size: 14px; }
+.mk-sum { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; background: var(--sheet2); font-size: 13px; }
+.mk-center { align-items: center; }
+.mk-center .mk-h { align-self: flex-start; }
+.mk-phone { position: relative; width: 300px; aspect-ratio: 9 / 16; border-radius: 22px; overflow: hidden; background: #0B0B0B; box-shadow: 0 10px 30px rgba(0, 0, 0, .18); }
+.mk-phone.is-drama { background: linear-gradient(180deg, #3A3530, #1C1A18 45%, #2D2925); }
+.mk-head { position: absolute; left: 12px; right: 12px; top: 13.5%; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-weight: 700; color: #FFFFFF; font-size: 15px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.mk-title { color: #FFD400; font-size: 18px; }
+.mk-head span:first-child:empty { display: none; }
+.mk-frame { position: absolute; left: 0; right: 0; display: flex; align-items: center; justify-content: center; background: #000; overflow: hidden; }
+.mk-phone.is-lol .mk-frame { top: 25%; height: 51.5%; }      /* 1080x988 를 y=480 에 (render.py lol) */
+.mk-phone.is-drama .mk-frame { top: 34.2%; height: 31.7%; }  /* 1080x608 를 y=656 에 (render.py drama) */
+.mk-frame video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mk-phone.is-drama .mk-frame video { object-fit: contain; }
+.mk-actions { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.mk-make { display: flex; gap: 8px; width: 100%; max-width: 420px; }
+.mk-make .title-input { flex: 1 1 auto; font-size: 14px; padding: 9px 12px; }
+.mk-made { display: flex; flex-direction: column; gap: 10px; }
+.mk-card { flex-direction: row; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.mk-card video, .mk-card .short-wait { width: 72px; flex: none; border-radius: 8px; font-size: 11px; }
+.mk-card figcaption { gap: 4px; font-size: 13px; min-width: 0; }
+.linkish { all: unset; cursor: pointer; font-size: 12px; color: var(--pencil); text-decoration: underline; align-self: flex-start; }
+.linkish:hover { color: var(--red); }
+.linkish:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.mk-cond { margin-top: 24px; }
+.mk-cond summary { cursor: pointer; padding: 4px 0 12px; }
+@media (max-width: 1100px) { .mk-grid { grid-template-columns: minmax(0, 1fr); } .mk-center { order: -1; } }

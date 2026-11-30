@@ -162,46 +162,71 @@
   {% if events is None %}
   <p class="empty">추천 장면이 아직 없어요. 먼저 <b>추천 장면</b> 단계를 실행하면 여기서 장면을 골라 세로 숏폼을 만들 수 있어요.</p>
   {% else %}
-  {% if preview_url %}
-  <div class="card short-preview">
-    <video id="short-player" src="{{ preview_url }}" preload="metadata" playsinline controls></video>
-    <p class="dim small" id="short-player-note">미리보기를 누르면 원본 영상의 그 구간만 재생해요 (렌더 안 함).</p>
-  </div>
-  {% endif %}
-  <section class="card">
-    <div class="toolbar"><h2>추천 장면으로 만들기 <span class="dim small">고른 장면을 영상 시간순으로 이어 붙여 세로 숏폼(1080x1920)으로 렌더해요</span></h2></div>
-    {% if not scenes %}<p class="empty">추천 장면이 없어요.</p>{% else %}
-    <form method="post" action="{% url 'game_action' game.id %}">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="short">
-      <table class="table">
-        <thead><tr><th></th><th>순위</th><th>제목</th><th>{% if drama %}나온 인물{% else %}경기{% endif %}</th><th class="mono">구간</th><th class="mono">길이</th><th></th></tr></thead>
-        <tbody>
-          {% for s in scenes %}
-          <tr>
-            <td><input type="checkbox" name="scene" value="{{ s.span.start_sec }}~{{ s.span.end_sec }}|{{ s.event_ids }}"{% if forloop.first %} checked{% endif %} aria-label="{{ s.title }} 넣기"></td>
-            <td class="mono">#{{ s.rank|default:forloop.counter }}</td>
-            <td><b>{{ s.title }}</b>{% if s.reason %}<br><span class="dim small">{{ s.reason }}</span>{% endif %}</td>
-            <td class="dim">{{ s.meta }}</td>
-            <td class="mono dim">{{ s.span.start_sec|tc }} ~ {{ s.span.end_sec|tc }}</td>
-            <td class="mono">{{ s.length|dur }}</td>
-            <td>{% if preview_url %}<button type="button" class="btn small ghost" data-preview="{{ s.span.start_sec }}~{{ s.span.end_sec }}">미리보기</button>{% endif %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      <div class="scene-actions">
-        <label class="sr-only" for="scene-title">제목</label>
-        <input id="scene-title" name="title" value="{{ scene_title }}" placeholder="제목 (영상 위 노란 줄)" maxlength="30" class="title-input">
-        <button class="btn small">고른 장면으로 만들기</button>
+  <form method="post" action="{% url 'game_action' game.id %}" class="mk-grid" id="mk">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="short">
+    <section class="mk-col">
+      <h2 class="mk-h">1. 장면 고르기</h2>
+      <p class="dim small">고른 장면을 영상 시간순으로 이어 붙여요 · 장면을 누르면 가운데에서 그 구간을 재생해요</p>
+      {% if not scenes %}<p class="empty">추천 장면이 없어요.</p>{% endif %}
+      {% for s in scenes %}
+      <div class="mk-scene{% if forloop.first %} is-on{% endif %}" data-a="{{ s.span.start_sec }}" data-b="{{ s.span.end_sec }}" data-title="{{ s.title }}">
+        <input type="checkbox" name="scene" value="{{ s.span.start_sec }}~{{ s.span.end_sec }}|{{ s.event_ids }}"{% if forloop.first %} checked{% endif %} aria-label="{{ s.title }} 넣기">
+        <button type="button" class="mk-scene-main">
+          <b>{{ s.title }}</b>
+          <span class="dim small">#{{ s.rank|default:forloop.counter }} · {{ s.meta }} · <span class="mono">{{ s.length|dur }}</span></span>
+        </button>
       </div>
-      <p class="dim small">겹치는 구간은 합치고, 같은 구간·제목으로 다시 만들면 렌더하지 않고 이미 만든 숏폼을 보여 줘요. 길이 제한은 없어요.</p>
-    </form>
-    {% endif %}
-  </section>
+      {% endfor %}
+      <div class="mk-sum">
+        <div class="row-between"><span>고른 장면 <b id="mk-count">1개</b></span><b class="mono" id="mk-total"></b></div>
+        <span class="dim small" id="mk-fit"></span>
+      </div>
+    </section>
+
+    <section class="mk-col mk-center">
+      <h2 class="mk-h">2. 이렇게 나와요</h2>
+      <div class="mk-phone is-{{ short_layout }}">
+        <div class="mk-head"><span>{{ short_head }}</span><span class="mk-title" id="mk-title-preview">{{ scene_title }}</span></div>
+        <div class="mk-frame">
+          {% if preview_url %}<video id="mk-video" src="{{ preview_url }}" preload="metadata" playsinline></video>
+          {% else %}<span class="dim small">원본 영상 주소가 없어 미리 볼 수 없어요</span>{% endif %}
+        </div>
+      </div>
+      <div class="mk-actions">
+        {% if preview_url %}<button type="button" class="btn small ghost" id="mk-play">▶ 고른 장면 이어서 보기</button>{% endif %}
+        <span class="dim small" id="mk-note">{% if drama %}원본 화면 전체 · 위아래 흐린 배경{% else %}중계 화면 가운데 (점수판·KDA 보임){% endif %} · 원본 소리 · 자막 없음</span>
+      </div>
+      <div class="mk-make">
+        <label class="sr-only" for="mk-title">제목</label>
+        <input id="mk-title" name="title" value="{{ scene_title }}" placeholder="제목 (영상 위 노란 줄)" maxlength="30" class="title-input">
+        <button class="btn">만들기</button>
+      </div>
+    </section>
+
+    <section class="mk-col">
+      <h2 class="mk-h">3. 만든 숏폼 <span class="dim small" id="short-pending"{% if not shorts_pending %} hidden{% endif %}>· 렌더 중, 끝나면 바로 나와요</span></h2>
+      {% if not shorts %}<p class="empty" id="mk-empty">아직 만든 숏폼이 없어요.</p>{% endif %}
+      <div class="mk-made short-grid" data-csrf="{{ csrf_token }}">
+        {% for x in shorts %}
+        <figure class="short-card mk-card is-{{ x.status }}" data-short="{{ x.id }}" data-status="{{ x.status }}">
+          {% if x.video_url %}<video src="{{ x.video_url }}#t=0.5" controls preload="metadata" playsinline></video>
+          {% else %}<div class="short-wait">{{ x.status_label }}</div>{% endif %}
+          <figcaption>
+            <b>{{ x.title|default:"(제목 없음)" }}</b>
+            <span class="small"><span class="short-status">{{ x.status_label }}</span> · <span class="mono">{{ x.duration_sec|dur }}</span></span>
+            <span class="dim small short-meta">{% if x.video_url %}<a href="{{ x.video_url }}" download>mp4 받기</a>{% endif %}</span>
+            <span class="side-red small short-error"{% if not x.error %} hidden{% endif %}>{{ x.error|default:"" }}</span>
+            <button type="button" class="linkish short-remove" data-title="{{ x.title|default:'(제목 없음)' }}">지우기</button>
+          </figcaption>
+        </figure>
+        {% endfor %}
+      </div>
+    </section>
+  </form>
   {% if not drama %}
-  <section class="card">
-    <div class="toolbar"><h2>조건으로 만들기 <span class="dim small">고른 이벤트의 클립(해설 소리 기준 구간)을 이어 붙여요</span></h2></div>
+  <details class="card mk-cond"{% if short_q or short_filters.killer or short_filters.type or short_filters.team or short_filters.tag %} open{% endif %}>
+    <summary><b>조건으로 만들기</b> <span class="dim small">킬한 선수·종류·팀·태그나 요청 글로 이벤트 클립을 골라 이어 붙여요</span></summary>
     <form method="get" class="field-grid short-filter">
       <input type="hidden" name="tab" value="make">
       <label class="wide">요청 <input type="text" name="q" value="{{ short_q }}" maxlength="200" placeholder="예: 룰러 킬 모음, 한화생명 퍼스트 블러드 (LLM 이 아래 조건을 채워요)"></label>
@@ -236,7 +261,7 @@
             <td class="dim">{{ e.area_label|default:"-" }}</td>
             <td class="mono dim">{{ e.clip.start_sec|tc }} ~ {{ e.clip.end_sec|tc }}</td>
             <td class="dim small">{% if e.on_screen and e.on_screen != "live" %}<span class="side-red">{{ e.on_screen }}</span>{% else %}live{% endif %}{% if e.replay %} · 리플레이 있음{% endif %}</td>
-            <td>{% if preview_url %}<button type="button" class="btn small ghost" data-preview="{{ e.clip.start_sec }}~{{ e.clip.end_sec }}">미리보기</button>{% endif %}</td>
+            <td>{% if preview_url %}<button type="button" class="btn small ghost" data-play="{{ e.clip.start_sec }}~{{ e.clip.end_sec }}">미리보기</button>{% endif %}</td>
           </tr>
           {% empty %}
           <tr><td colspan="9" class="empty">조건에 맞는 이벤트가 없어요.</td></tr>
@@ -252,88 +277,92 @@
       </div>
       {% endif %}
     </form>
-  </section>
+  </details>
   {% endif %}
-  {% if preview_url %}
   <script>
   (() => {
-    const player = document.getElementById("short-player");
-    const note = document.getElementById("short-player-note");
-    let stopAt = null;
-    const tc = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-    document.querySelectorAll("[data-preview]").forEach(btn => btn.addEventListener("click", () => {
-      const [a, b] = btn.dataset.preview.split("~").map(Number);
-      stopAt = b;
-      player.currentTime = a;
-      player.play();
-      note.textContent = `미리보기 ${tc(a)} ~ ${tc(b)} (${Math.round(b - a)}초)`;
-      player.scrollIntoView({block: "nearest", behavior: "smooth"});
-    }));
-    player.addEventListener("timeupdate", () => {
-      if (stopAt !== null && player.currentTime >= stopAt) { player.pause(); stopAt = null; }
+    // 1·2: 장면 고르기 → 가운데 세로 미리보기 (원본 영상의 그 구간 재생, 렌더 안 함)
+    const root = document.getElementById("mk");
+    if (!root) return;
+    const video = document.getElementById("mk-video");
+    const rows = [...root.querySelectorAll(".mk-scene")];
+    const mmss = s => { const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+    let queue = [], stopAt = null;
+    const playSpans = spans => {
+      if (!video || !spans.length) return;
+      queue = spans.slice(1);
+      const [a, b] = spans[0];
+      stopAt = b; video.currentTime = a; video.play();
+    };
+    if (video) video.addEventListener("timeupdate", () => {
+      if (stopAt !== null && video.currentTime >= stopAt) {
+        if (queue.length) { const [a, b] = queue.shift(); stopAt = b; video.currentTime = a; }
+        else { video.pause(); stopAt = null; }
+      }
     });
-  })();
-  </script>
-  {% endif %}
-  {% endif %}
-  <h2 class="short-head">만든 숏폼 <span class="dim small" id="short-pending"{% if not shorts_pending %} hidden{% endif %}>· 렌더 중이에요. 다른 일을 해도 되고, 끝나면 여기 바로 나와요</span></h2>
-  {% if not shorts %}<p class="empty">아직 만든 숏폼이 없어요.</p>{% endif %}
-  <div class="short-grid" data-csrf="{{ csrf_token }}">
-    {% for x in shorts %}
-    <figure class="short-card is-{{ x.status }}" data-short="{{ x.id }}" data-status="{{ x.status }}">
-      {% if x.video_url %}<video src="{{ x.video_url }}#t=0.5" controls preload="metadata" playsinline></video>
-      {% else %}<div class="short-wait">{{ x.status_label }}</div>{% endif %}
-      <figcaption>
-        <span><b>{{ x.title|default:"(제목 없음)" }}</b></span>
-        <span><span class="short-status">{{ x.status_label }}</span> · <span class="mono">{{ x.duration_sec|floatformat:0 }}초</span>{% if x.event_ids %} · 이벤트 {{ x.event_ids|join:", " }}{% endif %}</span>
-        <span class="dim small short-meta">{% if x.render_sec %}렌더 {{ x.render_sec|floatformat:1 }}초 · {% endif %}시도 {{ x.attempts }}번{% if x.video_url %} · <a href="{{ x.video_url }}" download>mp4</a>{% endif %}</span>
-        <span class="side-red small short-error"{% if not x.error %} hidden{% endif %}>{{ x.error|default:"" }}</span>
-        <button type="button" class="btn small ghost short-remove" data-title="{{ x.title|default:'(제목 없음)' }}">지우기</button>
-      </figcaption>
-    </figure>
-    {% endfor %}
-  </div>
-  <script>
-  // 렌더 중인 숏폼만 3초마다 상태를 물어 카드만 바꾼다 (페이지는 새로고침하지 않음, 렌더는 analyzer 가 뒤에서)
-  (() => {
-    const cards = () => [...document.querySelectorAll(".short-card[data-short]")]
+    const update = () => {
+      let n = 0, sum = 0;
+      rows.forEach(r => {
+        const on = r.querySelector("input").checked;
+        r.classList.toggle("is-on", on);
+        if (on) { n++; sum += r.dataset.b - r.dataset.a; }
+      });
+      document.getElementById("mk-count").textContent = `${n}개`;
+      document.getElementById("mk-total").textContent = mmss(sum);
+      document.getElementById("mk-fit").textContent = !n ? "장면을 하나 이상 고르세요"
+        : sum <= 60 ? "1분 안이에요" : sum <= 180 ? "쇼츠 업로드 기준 3분 안이에요" : `3분보다 ${mmss(sum - 180)} 길어요`;
+    };
+    rows.forEach(r => {
+      r.querySelector("input").addEventListener("change", update);
+      r.querySelector(".mk-scene-main").addEventListener("click", () => playSpans([[+r.dataset.a, +r.dataset.b]]));
+    });
+    const playBtn = document.getElementById("mk-play");
+    if (playBtn) playBtn.addEventListener("click", () => playSpans(
+      rows.filter(r => r.querySelector("input").checked).map(r => [+r.dataset.a, +r.dataset.b]).sort((x, y) => x[0] - y[0])));
+    document.querySelectorAll("[data-play]").forEach(btn => btn.addEventListener("click", () => {
+      playSpans([btn.dataset.play.split("~").map(Number)]);
+      root.scrollIntoView({block: "start", behavior: "smooth"});
+    }));
+    const title = document.getElementById("mk-title");
+    title.addEventListener("input", () => { document.getElementById("mk-title-preview").textContent = title.value; });
+    root.addEventListener("submit", ev => {
+      if (!rows.some(r => r.querySelector("input").checked)) { ev.preventDefault(); alert("숏폼에 넣을 장면을 하나 이상 고르세요"); }
+    });
+    update();
+
+    // 3: 렌더 중인 숏폼만 3초마다 상태를 물어 카드만 바꾼다 (페이지 새로고침 없음), 지우기 (25번)
+    const grid = root.querySelector(".mk-made");
+    const pending = () => [...grid.querySelectorAll(".short-card")]
       .filter(c => c.dataset.status === "queued" || c.dataset.status === "rendering");
     const esc = t => String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[ch]);
     const apply = (card, s) => {
       card.dataset.status = s.status;
-      card.className = `short-card is-${s.status}`;
+      card.className = `short-card mk-card is-${s.status}`;
       card.querySelector(".short-status").textContent = s.status_label;
       const err = card.querySelector(".short-error");
-      err.textContent = s.error || "";
-      err.hidden = !s.error;
+      err.textContent = s.error || ""; err.hidden = !s.error;
       const wait = card.querySelector(".short-wait");
       if (s.video_url && wait) {
         const v = document.createElement("video");
         Object.assign(v, {src: `${s.video_url}#t=0.5`, controls: true, preload: "metadata", playsInline: true});
         wait.replaceWith(v);
-        card.querySelector(".short-meta").innerHTML =
-          `${s.render_sec ? `렌더 ${s.render_sec.toFixed(1)}초 · ` : ""}시도 ${s.attempts}번 · <a href="${esc(s.video_url)}" download>mp4</a>`;
+        card.querySelector(".short-meta").innerHTML = `<a href="${esc(s.video_url)}" download>mp4 받기</a>`;
       } else if (wait) {
         wait.textContent = s.status_label;
       }
     };
     const tick = async () => {
-      const pending = cards();
-      document.getElementById("short-pending").hidden = !pending.length;
-      if (!pending.length) return;
-      await Promise.all(pending.map(async card => {
+      await Promise.all(pending().map(async card => {
         try {
           const r = await fetch(`/shorts/${card.dataset.short}/status/`);
           if (r.ok) apply(card, await r.json());
         } catch (e) { /* 잠깐 끊김: 다음 차례에 다시 */ }
       }));
-      document.getElementById("short-pending").hidden = !cards().length;
-      if (cards().length) setTimeout(tick, 3000);
+      document.getElementById("short-pending").hidden = !pending().length;
+      if (pending().length) setTimeout(tick, 3000);
     };
-    if (cards().length) setTimeout(tick, 3000);
-    // 지우기 (25번): 확인 후 그 카드만 뺀다
-    const grid = document.querySelector(".short-grid");
-    grid && grid.addEventListener("click", async ev => {
+    if (pending().length) setTimeout(tick, 3000);
+    grid.addEventListener("click", async ev => {
       const btn = ev.target.closest(".short-remove");
       if (!btn || !confirm(`"${btn.dataset.title}" 숏폼을 지울까요? 되돌릴 수 없어요.`)) return;
       const card = btn.closest(".short-card");
@@ -352,6 +381,7 @@
     });
   })();
   </script>
+  {% endif %}
   {% elif tab == "shorts" %}
   {% if events is None %}
   {% if drama %}<p class="empty">추천 장면이 아직 없어요. 위 "분석 다시 실행"에서 <b>받아쓰기</b> 뒤 <b>추천 장면</b> 단계를 실행하면 AI 가 대사를 읽고 장면을 골라요.</p>

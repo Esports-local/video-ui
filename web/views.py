@@ -635,6 +635,17 @@ def short_remove(request, short_id):
         return JsonResponse({"error": e.message}, status=e.status or 502)
 
 
+def _short_head(game):
+    """세로 미리보기 위 첫 줄 (api 숏폼 head_line 과 같은 모양): 드라마 "작품 N화", LoL "LCK 2026 결승 1세트". 모르면 영상 이름."""
+    if game.get("genre") == "drama":
+        return f"{game['title']} {game['episode']}화" if game.get("episode") else game["title"]
+    m = game.get("match")
+    if not m:
+        return game["title"]
+    final = "결승" if "final" in (m.get("name") or "").lower() else ""
+    return " ".join(str(x) for x in (m.get("tournament"), final, f"{m['game']}세트" if m.get("game") else "") if x)
+
+
 def _make_context(game_id, game, query):
     """숏폼 만들기 탭: 추천 장면 고르기(두 장르) · 조건으로 모음(LoL) · 만든 숏폼. 끝나지 않은 숏폼은 17번으로 갱신한다."""
     made = api.list_game_shorts(game_id)  # 렌더 중인 것은 화면이 short_status 로 따로 물어 갱신한다
@@ -642,7 +653,8 @@ def _make_context(game_id, game, query):
         x["status_label"] = SHORT_STATUS_LABELS.get(x["status"], x["status"])
     drama = game.get("genre") == "drama"
     ctx = {"shorts": made, "shorts_pending": any(x["status"] in ("queued", "rendering") for x in made),
-           "events": None, "drama": drama, "preview_url": game.get("video_url")}
+           "events": None, "drama": drama, "preview_url": game.get("video_url"),
+           "short_layout": "drama" if drama else "lol", "short_head": _short_head(game)}
     try:
         body = api.get_game_events(game_id)
     except ApiError as e:
