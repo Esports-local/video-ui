@@ -426,8 +426,20 @@ def _fix_label(fix):
 
 
 def _cut_source(data):
-    """analyzer.json → 컷 탭 재료 {segments, transitions}. 장면은 analyzer.json 의 컷(LoL 은 phase 안), 전환은 header.transitions.
-    전환 앞뒤 장면은 시각으로 붙인다 (전환 시작 전에 시작한 마지막 장면 · 그 뒤 첫 장면)."""
+    """analyzer.json → 컷 탭 재료 {segments, transitions}. 전환은 header.transitions.
+    장면은 전환마다 붙은 원래 앞뒤 구간(before·after, segments 단계, 사람이 고친 컷이 반영되기 전)으로 만든다.
+    analyzer.json 의 컷은 사람이 컷을 합치거나 더한 뒤라 전환과 맞지 않을 수 있다 (코드 리뷰 12-01).
+    before·after 가 없는 옛 analyzer.json 만 컷으로 만들고 시각으로 붙인다."""
+    transitions = (data.get("header") or {}).get("transitions") or []
+    if any(tr.get("before") or tr.get("after") for tr in transitions):
+        by_start = {}
+        for tr in transitions:
+            for side, key in (("before", "transition_out"), ("after", "transition_in")):
+                s = tr.get(side)
+                if s:
+                    row = by_start.setdefault(s["start_sec"], {k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end")})
+                    row[key] = tr["id"]
+        return {"segments": [by_start[k] for k in sorted(by_start)], "transitions": transitions}
     rows = []
     for node in data.get("segments") or []:
         for c in (node.get("children") or []) if node.get("type") == "phase" else [node]:
@@ -435,7 +447,6 @@ def _cut_source(data):
             gt = f.get("game_time") or [None]
             rows.append({"start_sec": f["from_sec"], "end_sec": f["to_sec"], "kind": f.get("kind"),
                          "game_start": gt[0], "game_end": gt[-1]})
-    transitions = (data.get("header") or {}).get("transitions") or []
     for tr in transitions:
         before = [r for r in rows if r["start_sec"] < tr["start_sec"]]
         after = [r for r in rows if r["start_sec"] >= tr["start_sec"]]

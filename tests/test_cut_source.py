@@ -24,3 +24,20 @@ class CutSourceTest(SimpleTestCase):
         src = _cut_source({"header": {}, "segments": [cut(0, 5), cut(5, 9)]})
         self.assertEqual([(s["start_sec"], s["kind"]) for s in src["segments"]], [(0, None), (5, None)])
         self.assertEqual(src["transitions"], [])
+
+
+class CutSourceRawSidesTest(SimpleTestCase):
+    """전환의 원래 앞뒤 구간(before·after)이 있으면 그것으로 (사람이 컷을 합쳐도 전환과 맞음)."""
+
+    def test_uses_before_after(self):
+        side = lambda a, b, k: {"start_sec": a, "end_sec": b, "kind": k, "game_start": None, "game_end": None}
+        trans = [{"id": 1, "start_sec": 10.0, "end_sec": 10.0, "kind": "cut", "before": side(0, 10, "live"), "after": side(10, 20, "live")},
+                 {"id": 2, "start_sec": 20.0, "end_sec": 20.0, "kind": "cut", "before": side(10, 20, "live"), "after": side(20, 30, "replay")},
+                 {"id": 3, "start_sec": 30.0, "end_sec": 30.0, "kind": "wipe", "before": side(20, 30, "replay"), "after": side(30, 40, "live")}]
+        # analyzer.json 컷은 사람이 2번 전환을 "전환 아님"으로 합친 뒤 (10~30 한 컷)
+        data = {"header": {"transitions": trans},
+                "segments": [{"type": "phase", "children": [cut(0, 10, "live"), cut(10, 30, "live"), cut(30, 40, "live")]}]}
+        rows = _cut_source(data)["segments"]
+        self.assertEqual([(r["start_sec"], r.get("transition_in"), r.get("transition_out")) for r in rows],
+                         [(0, None, 1), (10, 1, 2), (20, 2, 3), (30, 3, None)])  # 전환마다 앞뒤가 정확히 하나씩
+        self.assertEqual(rows[2]["kind"], "replay")
