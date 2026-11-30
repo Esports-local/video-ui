@@ -626,6 +626,15 @@ def short_status(request, short_id):
     return JsonResponse({**{k: s.get(k) for k in keys}, "status_label": SHORT_STATUS_LABELS.get(s["status"], s["status"])})
 
 
+@require_POST
+def short_remove(request, short_id):
+    """숏폼 지우기 (25번) JSON. 숏폼 만들기 탭의 지우기 버튼이 fetch 로 부르고 그 카드만 뺀다."""
+    try:
+        return JsonResponse(api.remove_short(short_id))
+    except ApiError as e:
+        return JsonResponse({"error": e.message}, status=e.status or 502)
+
+
 def _make_context(game_id, game, query):
     """숏폼 만들기 탭: 추천 장면 고르기(두 장르) · 조건으로 모음(LoL) · 만든 숏폼. 끝나지 않은 숏폼은 17번으로 갱신한다."""
     made = api.list_game_shorts(game_id)  # 렌더 중인 것은 화면이 short_status 로 따로 물어 갱신한다

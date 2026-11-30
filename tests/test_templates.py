@@ -240,3 +240,14 @@ class MakeShortsTabTest(SimpleTestCase):
             r = self.client.post("/games/2/action/", {"action": "short", "title": "x"})
         self.assertIn("msg=", r["Location"])
         cs.assert_not_called()
+
+
+
+class ShortRemoveTest(SimpleTestCase):
+    def test_remove_json(self):
+        with mock.patch("web.views.api.remove_short", return_value={"id": 7, "removed": True}) as rs:
+            r = self.client.post("/shorts/7/remove/")
+        self.assertEqual((r.status_code, r.json(), rs.call_args.args), (200, {"id": 7, "removed": True}, (7,)))
+        with mock.patch("web.views.api.remove_short", side_effect=ApiError("숏폼을 찾을 수 없습니다", 404)):
+            self.assertEqual(self.client.post("/shorts/9/remove/").status_code, 404)
+        self.assertEqual(self.client.get("/shorts/7/remove/").status_code, 405)

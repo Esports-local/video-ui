@@ -278,7 +278,7 @@
   {% endif %}
   <h2 class="short-head">만든 숏폼 <span class="dim small" id="short-pending"{% if not shorts_pending %} hidden{% endif %}>· 렌더 중이에요. 다른 일을 해도 되고, 끝나면 여기 바로 나와요</span></h2>
   {% if not shorts %}<p class="empty">아직 만든 숏폼이 없어요.</p>{% endif %}
-  <div class="short-grid">
+  <div class="short-grid" data-csrf="{{ csrf_token }}">
     {% for x in shorts %}
     <figure class="short-card is-{{ x.status }}" data-short="{{ x.id }}" data-status="{{ x.status }}">
       {% if x.video_url %}<video src="{{ x.video_url }}#t=0.5" controls preload="metadata" playsinline></video>
@@ -288,6 +288,7 @@
         <span><span class="short-status">{{ x.status_label }}</span> · <span class="mono">{{ x.duration_sec|floatformat:0 }}초</span>{% if x.event_ids %} · 이벤트 {{ x.event_ids|join:", " }}{% endif %}</span>
         <span class="dim small short-meta">{% if x.render_sec %}렌더 {{ x.render_sec|floatformat:1 }}초 · {% endif %}시도 {{ x.attempts }}번{% if x.video_url %} · <a href="{{ x.video_url }}" download>mp4</a>{% endif %}</span>
         <span class="side-red small short-error"{% if not x.error %} hidden{% endif %}>{{ x.error|default:"" }}</span>
+        <button type="button" class="btn small ghost short-remove" data-title="{{ x.title|default:'(제목 없음)' }}">지우기</button>
       </figcaption>
     </figure>
     {% endfor %}
@@ -330,6 +331,25 @@
       if (cards().length) setTimeout(tick, 3000);
     };
     if (cards().length) setTimeout(tick, 3000);
+    // 지우기 (25번): 확인 후 그 카드만 뺀다
+    const grid = document.querySelector(".short-grid");
+    grid && grid.addEventListener("click", async ev => {
+      const btn = ev.target.closest(".short-remove");
+      if (!btn || !confirm(`"${btn.dataset.title}" 숏폼을 지울까요? 되돌릴 수 없어요.`)) return;
+      const card = btn.closest(".short-card");
+      btn.disabled = true;
+      try {
+        const r = await fetch(`/shorts/${card.dataset.short}/remove/`, {method: "POST", headers: {"X-CSRFToken": grid.dataset.csrf},
+                                                                        credentials: "same-origin"});
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.error || "지우지 못했어요");
+        card.remove();
+        if (!grid.querySelector(".short-card")) grid.insertAdjacentHTML("beforebegin", '<p class="empty">아직 만든 숏폼이 없어요.</p>');
+      } catch (e) {
+        btn.disabled = false;
+        alert(e.message);
+      }
+    });
   })();
   </script>
   {% elif tab == "shorts" %}

@@ -68,6 +68,11 @@ def get_short(short_id):
     return _http("GET", f"/shorts/{short_id}")
 
 
+def remove_short(short_id):
+    """POST /shorts/{id}/remove — 숏폼 지우기 (25번). {id, removed}"""
+    return _http("POST", f"/shorts/{short_id}/remove")
+
+
 def parse_short_query(game_id, text):
     """POST /games/{id}/shorts/query — 모음 요청 글 → 조건 (18번, LLM, LoL). {text, filter, title, note, error}"""
     return _http("POST", f"/games/{game_id}/shorts/query", json={"text": text}, timeout=70)
