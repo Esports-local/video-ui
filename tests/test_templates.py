@@ -207,7 +207,7 @@ class MakeShortsTabTest(SimpleTestCase):
 
     def test_drama_make_tab(self, _):
         made = [{"id": 7, "status": "rendering", "title": "가경의 거짓말", "duration_sec": 30, "event_ids": [], "attempts": 1,
-                 "render_sec": None, "video_url": None, "bgm": None, "error": None}]
+                 "render_sec": None, "video_url": None, "error": None}]
         with mock.patch("web.views.api.get_game", return_value=self.game()), \
              mock.patch("web.views.api.get_game_events", return_value=SCENES), \
              mock.patch("web.views.api.list_game_shorts", return_value=made), \

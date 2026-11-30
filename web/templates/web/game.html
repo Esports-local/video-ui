@@ -286,7 +286,6 @@
       <figcaption>
         <span><b>{{ x.title|default:"(제목 없음)" }}</b></span>
         <span>{{ x.status_label }} · <span class="mono">{{ x.duration_sec|floatformat:0 }}초</span>{% if x.event_ids %} · 이벤트 {{ x.event_ids|join:", " }}{% endif %}</span>
-        {% if x.bgm %}<span class="dim small">BGM {{ x.bgm.title }}</span>{% endif %}
         <span class="dim small">{% if x.render_sec %}렌더 {{ x.render_sec|floatformat:1 }}초 · {% endif %}시도 {{ x.attempts }}번{% if x.video_url %} · <a href="{{ x.video_url }}" download>mp4</a>{% endif %}</span>
         {% if x.error %}<span class="side-red small">{{ x.error }}</span>{% endif %}
       </figcaption>
