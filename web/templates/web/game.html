@@ -169,7 +169,7 @@
   </div>
   {% endif %}
   <section class="card">
-    <div class="toolbar"><h2>추천 장면으로 만들기 <span class="dim small">고른 장면을 영상 시간순으로 이어 붙여 세로 숏폼(1080x1920)으로 렌더해요{% if drama %} · 아래에 한국어 대사 자막{% endif %}</span></h2></div>
+    <div class="toolbar"><h2>추천 장면으로 만들기 <span class="dim small">고른 장면을 영상 시간순으로 이어 붙여 세로 숏폼(1080x1920)으로 렌더해요</span></h2></div>
     {% if not scenes %}<p class="empty">추천 장면이 없어요.</p>{% else %}
     <form method="post" action="{% url 'game_action' game.id %}">
       {% csrf_token %}

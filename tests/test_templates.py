@@ -215,7 +215,7 @@ class MakeShortsTabTest(SimpleTestCase):
             r = self.client.get("/games/2/?tab=make")
         self.assertEqual(r.context["tab"], "make")
         self.assertContains(r, 'name="scene" value="10.0~40.0|"')
-        self.assertContains(r, "한국어 대사 자막")
+        self.assertNotContains(r, "대사 자막")  # 드라마도 자막 없음 (12-01 뺌)
         self.assertNotContains(r, "조건으로 만들기")  # LoL 만
         self.assertEqual((gs.call_count, r.context["shorts_pending"]), (1, False))  # 렌더 중이던 것은 17번으로 갱신
         self.assertContains(r, "http://s/a.mp4")
