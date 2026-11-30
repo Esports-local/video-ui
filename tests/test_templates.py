@@ -211,14 +211,24 @@ class MakeShortsTabTest(SimpleTestCase):
         with mock.patch("web.views.api.get_game", return_value=self.game()), \
              mock.patch("web.views.api.get_game_events", return_value=SCENES), \
              mock.patch("web.views.api.list_game_shorts", return_value=made), \
-             mock.patch("web.views.api.get_short", return_value={**made[0], "status": "done", "video_url": "http://s/a.mp4"}) as gs:
+             mock.patch("web.views.api.get_short") as gs:
             r = self.client.get("/games/2/?tab=make")
         self.assertEqual(r.context["tab"], "make")
         self.assertContains(r, 'name="scene" value="10.0~40.0|"')
         self.assertNotContains(r, "대사 자막")  # 드라마도 자막 없음 (12-01 뺌)
         self.assertNotContains(r, "조건으로 만들기")  # LoL 만
-        self.assertEqual((gs.call_count, r.context["shorts_pending"]), (1, False))  # 렌더 중이던 것은 17번으로 갱신
-        self.assertContains(r, "http://s/a.mp4")
+        self.assertEqual((gs.call_count, r.context["shorts_pending"]), (0, True))  # 페이지는 17번을 부르지 않음 (화면이 따로 물음)
+        self.assertNotContains(r, 'http-equiv="refresh"')  # 렌더 중이어도 새로고침하지 않음
+        self.assertContains(r, 'data-short="7" data-status="rendering"')
+
+    def test_short_status_json(self, _):
+        done = {"id": 7, "status": "done", "video_url": "http://s/a.mp4", "render_sec": 9.9, "attempts": 1, "error": None,
+                "duration_sec": 30, "title": "t"}
+        with mock.patch("web.views.api.get_short", return_value=done):
+            body = self.client.get("/shorts/7/status/").json()
+        self.assertEqual((body["status"], body["status_label"], body["video_url"]), ("done", "완료", "http://s/a.mp4"))
+        with mock.patch("web.views.api.get_short", side_effect=ApiError("숏폼을 찾을 수 없습니다", 404)):
+            self.assertEqual(self.client.get("/shorts/99/status/").status_code, 404)
 
     def test_make_action_posts_segments(self, _):
         with mock.patch("web.views.api.create_short") as cs:

@@ -605,10 +605,19 @@ def _short_segments(post) -> tuple[list[dict], list[int]]:
     return segments, sorted(set(ids))
 
 
+def short_status(request, short_id):
+    """숏폼 하나의 상태 (17번) JSON. 숏폼 만들기 탭이 렌더 중인 카드만 3초마다 물어 페이지 새로고침 없이 바꾼다."""
+    try:
+        s = api.get_short(short_id)
+    except ApiError as e:
+        return JsonResponse({"error": e.message}, status=e.status or 502)
+    keys = ("id", "status", "video_url", "render_sec", "attempts", "error", "duration_sec")
+    return JsonResponse({**{k: s.get(k) for k in keys}, "status_label": SHORT_STATUS_LABELS.get(s["status"], s["status"])})
+
+
 def _make_context(game_id, game, query):
     """숏폼 만들기 탭: 추천 장면 고르기(두 장르) · 조건으로 모음(LoL) · 만든 숏폼. 끝나지 않은 숏폼은 17번으로 갱신한다."""
-    made = api.list_game_shorts(game_id)
-    made = [api.get_short(x["id"]) if x["status"] in ("queued", "rendering") else x for x in made]
+    made = api.list_game_shorts(game_id)  # 렌더 중인 것은 화면이 short_status 로 따로 물어 갱신한다
     for x in made:
         x["status_label"] = SHORT_STATUS_LABELS.get(x["status"], x["status"])
     drama = game.get("genre") == "drama"

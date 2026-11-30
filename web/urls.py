@@ -13,6 +13,7 @@ urlpatterns = [
     path("games/<int:game_id>/characters/", views.characters, name="characters"),
     path("games/<int:game_id>/characters/<str:face_id>/", views.character_fix, name="character_fix"),
     path("games/<int:game_id>/action/", views.game_action, name="game_action"),
+    path("shorts/<int:short_id>/status/", views.short_status, name="short_status"),
     path("games/<int:game_id>/lines/<int:line_id>/review/", views.line_review, name="line_review"),
     path("games/<int:game_id>/cuts/<int:transition_id>/review/", views.cut_review, name="cut_review"),
     path("games/<int:game_id>/cuts/add/", views.cut_add, name="cut_add"),
