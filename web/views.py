@@ -35,6 +35,20 @@ STAGE_NOTES = {"header": "op.gg 에서 경기·선수 정보를 가져와요", "
                "asr": "해설을 글로 옮겨요", "timeline": "킬·오브젝트 이벤트를 영상 시간에 맞춰요",
                "context": "이벤트 앞뒤 해설로 장면 구간을 잡아요", "shorts": "하이라이트에 넣을 장면을 골라 순위를 매겨요",
                "evaluate": "결과를 평가해요", "characters": "영상 속 얼굴을 모아 출연진과 맞춰요"}
+# 장르마다 뜻이 다른 단계의 이름·설명 (header: LoL 은 op.gg 경기 정보, 드라마는 TMDB 작품·출연진)
+GENRE_STAGE_LABELS = {"drama": {"header": "작품·출연진", "segments": "장면 나누기"}}
+GENRE_STAGE_NOTES = {"drama": {"header": "TMDB 에서 작품·출연진·배우 사진을 가져와요", "segments": "컷이 바뀌는 지점을 찾아 장면을 나눠요",
+                               "asr": "대사를 글로 옮기고 배역 이름을 바로잡아요"}}
+
+
+def stage_label(stage, genre=None):
+    return GENRE_STAGE_LABELS.get(genre or "lol", {}).get(stage) or STAGE_LABELS.get(stage, stage)
+
+
+def stage_note(stage, genre=None):
+    return GENRE_STAGE_NOTES.get(genre or "lol", {}).get(stage) or STAGE_NOTES.get(stage, "")
+
+
 HIGHLIGHT_LENGTHS = [(60, "1분"), (180, "3분"), (300, "5분")]
 # segments 단계의 장면 종류 (analyzer pipeline/screen/rules.py). 없으면 규칙이 없는 레이아웃이라 모름
 CUT_KIND_LABELS = {"live": "경기", "replay": "리플레이", "postgame": "경기 후", "countdown": "카운트다운",
@@ -63,11 +77,13 @@ RUN_STAGE_LABELS = {"header": "경기 정보 (op.gg, 경기·세트가 있을 �
                     "timeline": "이벤트 (op.gg, 화면 OCR 뒤)", "context": "바디 (이벤트 뒤)",
                     "shorts": "숏폼 후보 (받아쓰기·바디 뒤)",
                     "characters": "등장인물 (얼굴 묶기 · TMDB 배우 맞추기, 장면 나누기 뒤)"}
+GENRE_RUN_STAGE_LABELS = {"drama": {"header": "작품·출연진 (TMDB, 작품 이름이 있을 때)", "segments": "장면 나누기 (컷 전환)"}}
 
 
 def _run_stages(genre_def):
     """장르 정의 → 단계 고르기 칸 [(단계, 설명, 기본으로 체크)]."""
-    return [(s, RUN_STAGE_LABELS.get(s, STAGE_LABELS.get(s, s)), s in genre_def["default"]) for s in genre_def["runnable"]]
+    labels = {**RUN_STAGE_LABELS, **GENRE_RUN_STAGE_LABELS.get(genre_def["key"], {})}
+    return [(s, labels.get(s, stage_label(s, genre_def["key"])), s in genre_def["default"]) for s in genre_def["runnable"]]
 
 
 def _genre_defs():
@@ -172,11 +188,11 @@ def _card(g, runnable=None):
     g["match"] = detail.get("match")
     g["video_url"] = detail.get("video_url")
     g["thumb_sec"] = min(120.0, (g.get("duration_sec") or 0) / 3)  # 썸네일 api 가 없어 그 시점 프레임
-    g["stages"] = [{**x, "label": STAGE_LABELS.get(x["stage"], x["stage"])} for x in detail["stages"]]
+    g["stages"] = [{**x, "label": stage_label(x["stage"], g.get("genre"))} for x in detail["stages"]]
     g["stages_done"] = sum(1 for x in g["stages"] if x["status"] == "done")
     g["stage_pct"] = round(g["stages_done"] * 100 / len(g["stages"])) if g["stages"] else 0
     if detail.get("progress"):
-        g["progress_label"] = STAGE_LABELS.get(detail["progress"].get("current_stage") or "", "준비 중")
+        g["progress_label"] = stage_label(detail["progress"]["current_stage"], g.get("genre")) if detail["progress"].get("current_stage") else "준비 중"
     g["counts"] = None
     done = {x["stage"] for x in detail["stages"] if x["status"] == "done"}
     if "asr" in done:
@@ -280,8 +296,8 @@ def game_detail(request, game_id):
         tab = tabs[0][0]  # 장르의 첫 탭 (LoL 추천 장면, 드라마 등장인물)
     current = (game.get("progress") or {}).get("current_stage")  # api 단계 상태는 done·pending 뿐, 도는 단계는 progress 에
     for s in game["stages"]:
-        s["label"] = STAGE_LABELS.get(s["stage"], s["stage"])
-        s["note"] = STAGE_NOTES.get(s["stage"], "")
+        s["label"] = stage_label(s["stage"], game.get("genre"))
+        s["note"] = stage_note(s["stage"], game.get("genre"))
         if game["analyze_status"] == "running" and s["stage"] == current and s["status"] != "done":
             s["status"] = "running"
     _genre(game)
@@ -296,7 +312,7 @@ def game_detail(request, game_id):
            "current_no": next((i for i, s in enumerate(game["stages"], 1) if s["status"] == "running"), None),
            "done_stages": {s["stage"] for s in game["stages"] if s["status"] == "done"}}
     if game["progress"]:
-        game["progress"]["label"] = STAGE_LABELS.get(game["progress"]["current_stage"] or "", "준비 중")
+        game["progress"]["label"] = stage_label(game["progress"]["current_stage"], game["genre"]) if game["progress"]["current_stage"] else "준비 중"
     try:
         if tab == "lines":
             only = request.GET.get("only", "")

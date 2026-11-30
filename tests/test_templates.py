@@ -150,3 +150,14 @@ class CardNextTest(SimpleTestCase):
         self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("evaluate", "pending")], [done_line],
                                    runnable=("preprocess", "asr")), "검수 끝")
         self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("characters", "done")], [done_line]), "등장인물 확인")
+
+
+class StageLabelTest(SimpleTestCase):
+    def test_header_label_per_genre(self):
+        from web import views
+        self.assertEqual(views.stage_label("header", "lol"), "경기 정보")
+        self.assertEqual(views.stage_label("header", "drama"), "작품·출연진")
+        self.assertEqual(views.stage_label("asr", "drama"), "받아쓰기")
+        drama = views._run_stages({"key": "drama", "runnable": ["header", "asr"], "default": ["header"]})
+        self.assertEqual(drama[0], ("header", "작품·출연진 (TMDB, 작품 이름이 있을 때)", True))
+        self.assertIn("op.gg", views._run_stages({"key": "lol", "runnable": ["header"], "default": []})[0][1])
