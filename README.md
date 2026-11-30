@@ -1,18 +1,18 @@
-# esports-ui
+# video-ui
 
-LoL 중계 분석 → 숏폼 프로젝트의 **화면 (Django 템플릿)**. 자체 DB 없이 esports-api 를 HTTP 로 불러 보여 주고, 사람이 검수(대사·장면 전환)하고 숏폼을 만드는 곳이다.
+LoL 중계 분석 → 숏폼 프로젝트의 **화면 (Django 템플릿)**. 자체 DB 없이 video-api 를 HTTP 로 불러 보여 주고, 사람이 검수(대사·장면 전환)하고 숏폼을 만드는 곳이다.
 
-**하지 않는 일**: 데이터 저장은 esports-api, 분석·렌더는 esports-analyzer. ui 는 api 만 부른다 (analyzer 는 영상 재생 주소로만 브라우저가 직접 닿는다).
+**하지 않는 일**: 데이터 저장은 video-api, 분석·렌더는 video-analyzer. ui 는 api 만 부른다 (analyzer 는 영상 재생 주소로만 브라우저가 직접 닿는다).
 
 ## 세 레포
 | 레포 | 역할 | 포트 |
 |---|---|---|
-| [esports-analyzer](https://github.com/Esports-local/esports-analyzer) | 분석 파이프라인 (영상 → 경기 데이터 → 숏폼 렌더), FastAPI | :8001 |
-| [esports-api](https://github.com/Esports-local/esports-api) | 저장 · 검수 · 숏폼 요청, ui 에 데이터 제공 | :8002 |
-| **esports-ui** (여기) | 화면 (Django 템플릿, DB 없음) | :8000 |
+| [video-analyzer](https://github.com/Esports-local/video-analyzer) | 분석 파이프라인 (영상 → 경기 데이터 → 숏폼 렌더), FastAPI | :8001 |
+| [video-api](https://github.com/Esports-local/video-api) | 저장 · 검수 · 숏폼 요청, ui 에 데이터 제공 | :8002 |
+| **video-ui** (여기) | 화면 (Django 템플릿, DB 없음) | :8000 |
 
 ## 기준 문서
-- 전체 계획·결정: [esports-analyzer/docs/PLAN.md](https://github.com/Esports-local/esports-analyzer/blob/main/docs/PLAN.md)
+- 전체 계획·결정: [video-analyzer/docs/PLAN.md](https://github.com/Esports-local/video-analyzer/blob/main/docs/PLAN.md)
 - 부르는 api 스펙: 구글 스펙 시트 `spec_sheet_lol` (링크는 PLAN.md 6장). 스펙에 없는 호출이 필요하면 먼저 확인
 - 화면별 상세 동작·작업 규칙: [`CLAUDE.md`](CLAUDE.md)
 
@@ -41,9 +41,9 @@ LoL 중계 분석 → 숏폼 프로젝트의 **화면 (Django 템플릿)**. 자�
 목업 JSON 을 두지 않는다. 자바스크립트는 최소로.
 
 ## 실행
-esports-api 의 compose 에 `ui` 서비스로 들어 있다:
+video-api 의 compose 에 `ui` 서비스로 들어 있다:
 ```
-cd ../esports-api && docker compose up --build      # → http://localhost:8000
+cd ../video-api && docker compose up --build      # → http://localhost:8000
 docker compose exec ui python manage.py test
 ```
 api 주소는 `API_URL` (기본 `http://api:8000`). 컷 탭에서 프레임을 뜨려면 analyzer 의 `VIDEO_ALLOW_ORIGIN`(기본 `http://localhost:8000`)이 이 화면 주소와 같아야 한다.

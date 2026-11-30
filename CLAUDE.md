@@ -1,6 +1,6 @@
-# esports-ui — 화면 (Django)
+# video-ui — 화면 (Django)
 
-> 프로젝트 전체 구성과 결정 사항은 **`../esports-analyzer/docs/PLAN.md`가 기준**이다.
+> 프로젝트 전체 구성과 결정 사항은 **`../video-analyzer/docs/PLAN.md`가 기준**이다.
 > **ui → api 스펙은 구글 스펙 시트 spec_sheet_lol이 기준** (링크는 PLAN.md 6장). 스펙에 없는 호출이 필요하면 먼저 사용자에게 확인한다.
 > 드라마 스토리 예측 버전 화면은 `drama` 브랜치에만 있다. main 은 LoL 화면만.
 
@@ -48,9 +48,9 @@ Django 템플릿 위주, 자바스크립트는 최소로.
 - 진영 순서는 레드(왼쪽) · 블루(오른쪽): 매치 띠, 포지션별 선수, 킬 수 모두 같은 순서
 
 ```
-cd ../esports-api && docker compose up --build   # ui 도 api compose 의 ui 서비스로 같이 뜬다 → http://localhost:8000
+cd ../video-api && docker compose up --build   # ui 도 api compose 의 ui 서비스로 같이 뜬다 → http://localhost:8000
 ```
-- ui 만 따로 띄울 때: `docker run --rm --network esports_default -p 8080:8080 -v "$PWD":/app esports-ui` (api compose 네트워크에서 http://api:8000 호출)
+- ui 만 따로 띄울 때: `docker run --rm --network esports_default -p 8080:8080 -v "$PWD":/app video-ui` (api compose 네트워크에서 http://api:8000 호출)
 
 ## 규칙 요약
 - 데이터는 api 에서만 읽는다. ui 에 목업 JSON 을 두지 않는다

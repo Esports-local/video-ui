@@ -657,7 +657,7 @@ JOB_STATUS_LABELS = {"queued": "대기 중", "running": "실행 중", "done": "�
 EVAL_MODELS = ["sonnet", "haiku"]
 EVAL_REPEATS = [1, 2, 3]
 CASES_PER_SKILL = 12  # dev-workflow evals/cases: 스킬마다 요청 12개 (화면에서 추가하면 늘어난다)
-EVAL_REPOS = ["esports-analyzer", "esports-api", "esports-ui"]
+EVAL_REPOS = ["video-analyzer", "video-api", "video-ui"]
 # 평가 결과에 붙이는 이름 후보. 실제 이름은 "<후보>-<모델>" (예: baseline-sonnet). 설명을 고친 뒤에는 after-N 으로 돌려 비교한다
 EVAL_LABELS = [("baseline", "기준 (지금 설명)"), ("after-1", "수정 후 1차"), ("after-2", "수정 후 2차"),
                ("after-3", "수정 후 3차"), ("recheck", "다시 재기 (확인용)")]
