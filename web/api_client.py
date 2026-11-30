@@ -53,6 +53,26 @@ def review_line(game_id, line_id, text=None, reviewed=None):
     return _http("POST", f"/games/{game_id}/lines/{line_id}/review", json=body)
 
 
+def create_short(game_id, segments, title="", event_ids=None):
+    """POST /games/{id}/shorts — 구간 목록으로 숏폼 만들기. 같은 요청이면 기존 숏폼 (15번)"""
+    return _http("POST", f"/games/{game_id}/shorts", json={"segments": segments, "title": title, "event_ids": event_ids or []})
+
+
+def list_game_shorts(game_id):
+    """GET /games/{id}/shorts — 영상의 숏폼 목록, 최근순 (16번)"""
+    return _http("GET", f"/games/{game_id}/shorts")["shorts"]
+
+
+def get_short(short_id):
+    """GET /shorts/{id} — 숏폼 상태와 결과. 끝나지 않았으면 api 가 analyzer 상태로 갱신 (17번)"""
+    return _http("GET", f"/shorts/{short_id}")
+
+
+def parse_short_query(game_id, text):
+    """POST /games/{id}/shorts/query — 모음 요청 글 → 조건 (18번, LLM, LoL). {text, filter, title, note, error}"""
+    return _http("POST", f"/games/{game_id}/shorts/query", json={"text": text}, timeout=70)
+
+
 def get_game_events(game_id):
     """GET /games/{id}/events — 경기 이벤트(킬·타워·오브젝트, 해설 기준 클립) + 추천 장면 (14번).
     {"events": [...], "scenes": [...]}. 조건으로 거르기는 ui 가 한다"""

@@ -178,7 +178,7 @@ class DramaHighlightsTabTest(SimpleTestCase):
         with mock.patch("web.views.api.get_game", return_value=game), \
              mock.patch("web.views.api.get_game_events", return_value=body):
             r = self.client.get("/games/2/?tab=shorts")
-        self.assertEqual([k for k, _ in r.context["tabs"]], ["shorts", "characters", "lines", "json"])
+        self.assertEqual([k for k, _ in r.context["tabs"]], ["shorts", "make", "characters", "lines", "json"])
         self.assertEqual(r.context["scenes"][0]["meta"], "이가경 · 김태웅 외 1명")
         self.assertContains(r, "가경의 거짓말")
         self.assertNotContains(r, "경기 -")
@@ -189,3 +189,44 @@ class DramaHighlightsTabTest(SimpleTestCase):
              mock.patch("web.views.api.get_game_events", side_effect=ApiError("없음", 404)):
             r = self.client.get("/games/2/?tab=shorts")
         self.assertContains(r, "AI 가 대사를 읽고")
+
+
+
+SCENES = {"events": [], "scenes": [{"id": "h1", "rank": 1, "start_sec": 10.0, "end_sec": 40.0, "duration_sec": 30.0, "cuts": [],
+                                    "events": [], "title": "가경의 거짓말", "titles": [], "reason": "반전",
+                                    "clip": {"start_sec": 10.0, "end_sec": 40.0}, "source": "llm", "warnings": [],
+                                    "characters": [{"id": "char-1", "actor": "김유정", "role": "이가경"}]}]}
+
+
+@mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
+class MakeShortsTabTest(SimpleTestCase):
+    """숏폼 만들기 탭 (추천 장면 탭과 따로): 장면 고르기 · 만든 숏폼 · 렌더 중이면 새로고침."""
+
+    def game(self):
+        return {**DRAMA_GAME, "stages": DRAMA_GAME["stages"] + [{"stage": "highlights", "status": "done", "elapsed_sec": 4}]}
+
+    def test_drama_make_tab(self, _):
+        made = [{"id": 7, "status": "rendering", "title": "가경의 거짓말", "duration_sec": 30, "event_ids": [], "attempts": 1,
+                 "render_sec": None, "video_url": None, "bgm": None, "error": None}]
+        with mock.patch("web.views.api.get_game", return_value=self.game()), \
+             mock.patch("web.views.api.get_game_events", return_value=SCENES), \
+             mock.patch("web.views.api.list_game_shorts", return_value=made), \
+             mock.patch("web.views.api.get_short", return_value={**made[0], "status": "done", "video_url": "http://s/a.mp4"}) as gs:
+            r = self.client.get("/games/2/?tab=make")
+        self.assertEqual(r.context["tab"], "make")
+        self.assertContains(r, 'name="scene" value="10.0~40.0|"')
+        self.assertContains(r, "한국어 대사 자막")
+        self.assertNotContains(r, "조건으로 만들기")  # LoL 만
+        self.assertEqual((gs.call_count, r.context["shorts_pending"]), (1, False))  # 렌더 중이던 것은 17번으로 갱신
+        self.assertContains(r, "http://s/a.mp4")
+
+    def test_make_action_posts_segments(self, _):
+        with mock.patch("web.views.api.create_short") as cs:
+            r = self.client.post("/games/2/action/", {"action": "short", "scene": ["40.0~50.0|3,4", "10.0~20.0|"], "title": "모음"})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("tab=make", r["Location"])
+        self.assertEqual(cs.call_args.args, (2, [{"start_sec": 40.0, "end_sec": 50.0}, {"start_sec": 10.0, "end_sec": 20.0}], "모음", [3, 4]))
+        with mock.patch("web.views.api.create_short") as cs:
+            r = self.client.post("/games/2/action/", {"action": "short", "title": "x"})
+        self.assertIn("msg=", r["Location"])
+        cs.assert_not_called()

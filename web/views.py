@@ -26,8 +26,9 @@ ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜
 # 영상 상세 탭: (탭, 이름, 있어야 하는 단계). 영상 장르의 단계 목록(api 장르 정의)에 그 단계가 있을 때만 보인다.
 # LoL: 추천 장면 · 컷 검수 · 대사 검수 · 원본 JSON, 드라마: 추천 장면 · 등장인물 · 대사 검수 · 원본 JSON
 # 추천 장면은 LoL shorts(킬·오브젝트 장면) · 드라마 highlights(LLM 이 대사로 고른 장면) 중 하나가 있으면 (같은 14번 응답 모양)
+# 숏폼 만들기(12-01)는 추천 장면 탭과 따로: 장면 골라 세로 숏폼 렌더(15번) · LoL 조건으로 모음 · 만든 숏폼(16·17번)
 # 컷 검수는 고친 컷이 context(LoL 바디)로 숏폼에 반영되므로 context 가 있는 장르만 (드라마는 segments 가 있어도 안 보임)
-GAME_TABS = [("shorts", "추천 장면", ("shorts", "highlights")), ("characters", "등장인물", "characters"), ("cuts", "컷 검수", "context"),
+GAME_TABS = [("shorts", "추천 장면", ("shorts", "highlights")), ("make", "숏폼 만들기", ("shorts", "highlights")), ("characters", "등장인물", "characters"), ("cuts", "컷 검수", "context"),
              ("lines", "대사 검수", "asr"), ("json", "원본 JSON", None)]
 # 분석 진행 화면에서 단계마다 붙이는 설명
 STAGE_NOTES = {"header": "op.gg 에서 경기·선수 정보를 가져와요", "preprocess": "영상을 분석하기 좋게 다듬어요",
@@ -148,8 +149,15 @@ def game_action(request, game_id):
             api.analyze_game(game_id, request.POST.getlist("stages"))
         elif action == "cancel":
             api.cancel_game(game_id)
+        elif action == "short":
+            segments, ids = _short_segments(request.POST)
+            if not segments:
+                raise ApiError("숏폼에 넣을 장면을 하나 이상 고르세요", 400)
+            api.create_short(game_id, segments, request.POST.get("title", "").strip(), ids)
+            return redirect(f"/games/{game_id}/?tab=make")
     except ApiError as e:
-        return redirect(f"/games/{game_id}/?" + urlencode({"msg": e.message}))
+        tab = {"tab": "make"} if action == "short" else {}
+        return redirect(f"/games/{game_id}/?" + urlencode({**tab, "msg": e.message}))
     return redirect("game", game_id=game_id)
 
 
@@ -336,6 +344,8 @@ def game_detail(request, game_id):
             ctx.update(_cuts_context(game, _cut_source(api.get_game_analysis(game_id)), api.get_cut_reviews(game_id)))
         elif tab == "shorts":
             ctx.update(_shorts_context(game_id, game, request.GET))
+        elif tab == "make":
+            ctx.update(_make_context(game_id, game, request.GET))
         elif tab == "characters":
             ctx.update(_characters_context(game_id))
         else:
@@ -563,6 +573,89 @@ def _shorts_context(game_id, game, query):
         s["left_pct"] = round(clip["start_sec"] * 100 / total, 2)
         s["width_pct"] = max(0.6, round(s["length"] * 100 / total, 2))
     ctx.update(events=events, scenes=scenes, lengths=HIGHLIGHT_LENGTHS)
+    return ctx
+
+
+def _span(text):
+    """"시작~끝" → {start_sec, end_sec} (못 읽으면 None)."""
+    a, _, b = (text or "").partition("~")
+    try:
+        return {"start_sec": float(a), "end_sec": float(b)}
+    except ValueError:
+        return None
+
+
+def _short_segments(post) -> tuple[list[dict], list[int]]:
+    """숏폼 만들기 폼 → (구간 목록, 이벤트 번호).
+    scene: "시작~끝|이벤트,이벤트" (추천 장면), clip: "이벤트|시작~끝|리플레이 시작~끝" (LoL 조건으로 고른 이벤트 클립)."""
+    segments, ids = [], []
+    for v in post.getlist("scene"):
+        span, _, evs = v.partition("|")
+        if (s := _span(span)):
+            segments.append(s)
+            ids += [int(x) for x in evs.split(",") if x.isdigit()]
+    with_replay = post.get("with_replay") == "1"
+    for v in post.getlist("clip"):
+        eid, clip, replay = (v.split("|") + ["", "", ""])[:3]
+        if (s := _span(clip)):
+            segments.append(s)
+            ids += [int(eid)] if eid.isdigit() else []
+        if with_replay and (r := _span(replay)) and r not in segments:
+            segments.append(r)
+    return segments, sorted(set(ids))
+
+
+def _make_context(game_id, game, query):
+    """숏폼 만들기 탭: 추천 장면 고르기(두 장르) · 조건으로 모음(LoL) · 만든 숏폼. 끝나지 않은 숏폼은 17번으로 갱신한다."""
+    made = api.list_game_shorts(game_id)
+    made = [api.get_short(x["id"]) if x["status"] in ("queued", "rendering") else x for x in made]
+    for x in made:
+        x["status_label"] = SHORT_STATUS_LABELS.get(x["status"], x["status"])
+    drama = game.get("genre") == "drama"
+    ctx = {"shorts": made, "shorts_pending": any(x["status"] in ("queued", "rendering") for x in made),
+           "events": None, "drama": drama, "preview_url": game.get("video_url")}
+    try:
+        body = api.get_game_events(game_id)
+    except ApiError as e:
+        if e.status != 404:
+            raise
+        return ctx  # 추천 장면 단계를 아직 안 돌림
+    events = [_decorate(e) for e in body["events"]]
+    by_id = {e["id"]: e for e in events}
+    scenes = sorted(body.get("scenes") or [], key=lambda s: s.get("rank") or 99)
+    for s in scenes:
+        s["events"] = [by_id.get(x["id"], _decorate(x)) for x in s["events"]]
+        s["span"] = s.get("clip") or {"start_sec": s["start_sec"], "end_sec": s["end_sec"]}
+        s["length"] = s["span"]["end_sec"] - s["span"]["start_sec"]
+        game_time = next((e["game_time"] for e in s["events"] if e.get("game_time")), None)
+        s["meta"] = f"경기 {game_time}" if game_time else _people(s.get("characters"))
+        s["event_ids"] = ",".join(str(e["id"]) for e in s["events"])
+    ctx.update(events=events, scenes=scenes, scene_title=scenes[0]["title"] if scenes else "")
+    if drama:
+        return ctx
+    filters = {k: (query.get(k) or "").strip() for k in SHORT_FILTERS}
+    q = (query.get("q") or "").strip()
+    parsed = api.parse_short_query(game_id, q) if q else None
+    if parsed:  # 요청 글을 LLM 이 조건으로 바꾼 것 → 비어 있는 선택칸을 채운다 (직접 고른 값이 먼저)
+        for k, v in (parsed.get("filter") or {}).items():
+            if k in filters and not filters[k]:
+                filters[k] = v
+    killers = {}
+    for e in events:
+        k = e.get("killer")
+        if isinstance(k, dict) and k.get("slot"):
+            killers[k["slot"]] = _who_label(k)
+    picked = [e for e in events
+              if (not filters["killer"] or (isinstance(e.get("killer"), dict) and e["killer"].get("slot") == filters["killer"]))
+              and (not filters["type"] or e["type"] == filters["type"])
+              and (not filters["team"] or e.get("team") == filters["team"])
+              and (not filters["tag"] or filters["tag"] in (e.get("tags") or []))]
+    title = (parsed or {}).get("title") or (f"{killers[filters['killer']].split(' (')[0]} 킬 모음"
+                                             if filters["killer"] in killers else "")
+    ctx.update(picked=picked, short_filters=filters, short_q=q, short_query=parsed,
+               killer_options=sorted(killers.items()), tag_options=list(TAG_LABELS.items()),
+               event_type_options=[("kill", "킬"), ("objective", "오브젝트"), ("tower", "타워")],
+               compile_title=title, has_replay=any(e.get("replay") for e in picked))
     return ctx
 
 
