@@ -23,7 +23,6 @@ STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments"
                 "asr": "받아쓰기", "timeline": "이벤트", "context": "바디", "shorts": "추천 장면", "evaluate": "평가",
                 "characters": "등장인물"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
-JSON_STAGES = ["asr", "roi_ocr", "timeline", "segments", "preprocess", "characters"]  # 원본 JSON 탭 (장르 단계에 있는 것만)
 # 영상 상세 탭: (탭, 이름, 있어야 하는 단계). 영상 장르의 단계 목록(api 장르 정의)에 그 단계가 있을 때만 보인다.
 # LoL: 추천 장면 · 컷 검수 · 대사 검수 · 원본 JSON, 드라마: 등장인물 · 대사 검수 · 원본 JSON
 # 컷 검수는 고친 컷이 context(LoL 바디)로 숏폼에 반영되므로 context 가 있는 장르만 (드라마는 segments 가 있어도 안 보임)
@@ -331,19 +330,13 @@ def game_detail(request, game_id):
                     line["asr_html"], line["fixed_html"] = _diff(line["text"], line["fixed"])
             ctx.update(lines=lines, only=only, counts=counts, line_filters=LINE_FILTERS)
         elif tab == "cuts":
-            ctx.update(_cuts_context(game, api.get_game_analysis(game_id, "segments")["result"],
-                                     api.get_cut_reviews(game_id)))
+            ctx.update(_cuts_context(game, _cut_source(api.get_game_analysis(game_id)), api.get_cut_reviews(game_id)))
         elif tab == "shorts":
             ctx.update(_shorts_context(game_id, game, request.GET))
         elif tab == "characters":
             ctx.update(_characters_context(game_id))
         else:
-            json_stages = [s for s in JSON_STAGES if s in {x["stage"] for x in game["stages"]}]
-            stage = request.GET.get("stage", "asr")
-            if stage not in json_stages:
-                stage = json_stages[0] if json_stages else "asr"
-            ctx.update(stage=stage, json_stages=json_stages,
-                       raw=json.dumps(api.get_game_analysis(game_id, stage), ensure_ascii=False, indent=1))
+            ctx.update(raw=json.dumps(api.get_game_analysis(game_id), ensure_ascii=False, indent=1))
     except ApiError as e:
         ctx["tab_error"], ctx["tab_empty"] = e.message, e.status == 404  # 404 = 아직 그 단계 결과가 없음
     return render(request, "web/game.html", ctx)
@@ -417,6 +410,27 @@ def _fix_label(fix):
     if fix.get("removed"):
         return "전환 아님"
     return f"→ {_mmss(fix['start_sec'])} {TRANSITION_LABELS.get(fix['kind'], fix['kind'])}"
+
+
+def _cut_source(data):
+    """analyzer.json → 컷 탭 재료 {segments, transitions}. 장면은 analyzer.json 의 컷(LoL 은 phase 안), 전환은 header.transitions.
+    전환 앞뒤 장면은 시각으로 붙인다 (전환 시작 전에 시작한 마지막 장면 · 그 뒤 첫 장면)."""
+    rows = []
+    for node in data.get("segments") or []:
+        for c in (node.get("children") or []) if node.get("type") == "phase" else [node]:
+            f = c["fields"]
+            gt = f.get("game_time") or [None]
+            rows.append({"start_sec": f["from_sec"], "end_sec": f["to_sec"], "kind": f.get("kind"),
+                         "game_start": gt[0], "game_end": gt[-1]})
+    transitions = (data.get("header") or {}).get("transitions") or []
+    for tr in transitions:
+        before = [r for r in rows if r["start_sec"] < tr["start_sec"]]
+        after = [r for r in rows if r["start_sec"] >= tr["start_sec"]]
+        if before:
+            before[-1].setdefault("transition_out", tr["id"])
+        if after:
+            after[0].setdefault("transition_in", tr["id"])
+    return {"segments": rows, "transitions": transitions}
 
 
 def _cuts_context(game, seg, cut_reviews=None):
@@ -801,7 +815,7 @@ CHARACTER_STATES = {"auto": "자동으로 맞춤", "check": "확인 필요", "no
 
 
 def _characters_context(game_id):
-    """등장인물 탭: 영상 속 얼굴(F1, F2…)과 TMDB 출연진을 맞춘 결과. 틀린 것·못 맞춘 것만 고친다.
+    """등장인물 탭: 영상 속 인물(analyzer 가 배우를 맞춘 사람, id char-<배우 id>)과 TMDB 출연진. 틀린 것만 고친다.
 
     Raises:
         ApiError: 404 외의 api 오류 (404 는 아직 얼굴 분석 전이라 탭 안에서 안내).
@@ -813,8 +827,8 @@ def _characters_context(game_id):
             raise
         data = None
     every = (data or {}).get("faces", [])
-    # 배우를 맞춘 얼굴만 보인다 (못 맞춘 얼굴은 엑스트라·흐린 얼굴이 대부분이라 숨김). 번호 순 F1, F2, … F10
-    faces = sorted((f for f in every if f.get("cast")), key=lambda f: int(f["id"][1:]) if f["id"][1:].isdigit() else 0)
+    # 배우를 맞춘 얼굴만 보인다 (못 맞춘 얼굴은 엑스트라·흐린 얼굴이 대부분이라 숨김). 많이 나온 순
+    faces = sorted((f for f in every if f.get("cast")), key=lambda f: -(f.get("scene_count") or 0))
     for f in faces:
         f["state_label"] = CHARACTER_STATES.get(f.get("state"), f.get("state"))
     counts = [(label, sum(1 for f in faces if f.get("state") == k)) for k, label in CHARACTER_STATES.items()]

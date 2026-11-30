@@ -92,11 +92,11 @@ DRAMA_GAME = {"id": 2, "title": "드라마 1화", "genre": "drama", "analyze_sta
                          {"stage": "asr", "status": "done", "elapsed_sec": 9},
                          {"stage": "characters", "status": "done", "elapsed_sec": None}]}
 FACES = {"tmdb": {"id": 1, "name": "작품"}, "cast": [{"id": 7, "role": "주인공", "actor": "배우", "photo_url": None}],
-         "faces": [{"id": "F10", "thumb_url": None, "scene_count": 1, "score": 0.5, "state": "auto",
+         "faces": [{"id": "char-10", "thumb_url": None, "scene_count": 1, "score": 0.5, "state": "auto",
                     "cast": {"id": 7, "role": "조연", "actor": "배우2", "photo_url": None}},
-                   {"id": "F1", "thumb_url": None, "scene_count": 3, "score": 0.9, "state": "auto",
+                   {"id": "char-1", "thumb_url": None, "scene_count": 3, "score": 0.9, "state": "auto",
                     "cast": {"id": 7, "role": "주인공", "actor": "배우", "photo_url": None}},
-                   {"id": "F2", "thumb_url": None, "scene_count": 9, "score": 0.1, "state": "none", "cast": None}]}
+                   {"id": "char-2", "thumb_url": None, "scene_count": 9, "score": 0.1, "state": "none", "cast": None}]}
 
 
 @mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
@@ -110,7 +110,7 @@ class GenreTabsTest(SimpleTestCase):
         self.assertEqual([k for k, _ in r.context["tabs"]], ["characters", "lines", "json"])
         self.assertEqual(r.context["tab"], "characters")  # 첫 탭
         self.assertContains(r, "주인공")
-        self.assertEqual([f["id"] for f in r.context["faces"]], ["F1", "F10"])  # 맞춘 얼굴만, 번호 순
+        self.assertEqual([f["id"] for f in r.context["faces"]], ["char-1", "char-10"])  # 맞춘 얼굴만, 많이 나온 순
         self.assertContains(r, "못 맞춘 얼굴 1명은 숨겼어요")
         self.assertNotContains(r, "?tab=shorts")
         self.assertNotContains(r, "?tab=cuts")
@@ -118,12 +118,12 @@ class GenreTabsTest(SimpleTestCase):
     def test_drama_ignores_lol_tab_and_json_stages(self, _):
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.get_game_characters", side_effect=ApiError("없음", 404)), \
-             mock.patch("web.views.api.get_game_analysis", return_value={"stage": "asr"}):
+             mock.patch("web.views.api.get_game_analysis", return_value={"schema_version": "3.1.0"}):
             r = self.client.get("/games/2/?tab=cuts")
             self.assertEqual(r.context["tab"], "characters")
             self.assertContains(r, "아직 얼굴 분석 결과가 없어요")
-            r = self.client.get("/games/2/?tab=json&stage=roi_ocr")
-        self.assertEqual((r.context["json_stages"], r.context["stage"]), (["asr", "segments", "preprocess", "characters"], "asr"))
+            r = self.client.get("/games/2/?tab=json")
+        self.assertContains(r, "3.1.0")  # analyzer.json 통째로
 
     def test_old_characters_url_redirects(self, _):
         r = self.client.get("/games/2/characters/")

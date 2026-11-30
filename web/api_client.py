@@ -67,9 +67,9 @@ def get_game_events(game_id):
 
 
 
-def get_game_analysis(game_id, stage):
-    """GET /games/{id}/analysis?stage= — 단계 결과 원본"""
-    return _http("GET", f"/games/{game_id}/analysis", params={"stage": stage})
+def get_game_analysis(game_id):
+    """GET /games/{id}/analysis — 분석 결과 원본 (analyzer.json 통째로)"""
+    return _http("GET", f"/games/{game_id}/analysis")
 
 
 def list_genres():

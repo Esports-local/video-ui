@@ -268,11 +268,7 @@
   </script>
   {% endif %}
   {% else %}
-  <div class="toolbar">
-    <span class="tabs">
-      {% for s in json_stages %}<a href="?tab=json&stage={{ s }}"{% if stage == s %} aria-current="page"{% endif %}>{{ s }}</a>{% endfor %}
-    </span>
-  </div>
+  <p class="dim">analyzer.json (분석 결과 원본)</p>
   <pre class="json">{{ raw }}</pre>
   {% endif %}
   {% endif %}
