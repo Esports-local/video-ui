@@ -160,14 +160,15 @@
   {% include "web/_cuts.html" %}
   {% elif tab == "shorts" %}
   {% if events is None %}
-  <p class="empty">경기 이벤트가 아직 없어요. 위 "분석 다시 실행"에서 <b>이벤트</b> · <b>바디</b> · <b>추천 장면</b> 단계를 실행하면 추천 장면이 나와요.</p>
+  {% if drama %}<p class="empty">추천 장면이 아직 없어요. 위 "분석 다시 실행"에서 <b>받아쓰기</b> 뒤 <b>추천 장면</b> 단계를 실행하면 AI 가 대사를 읽고 장면을 골라요.</p>
+  {% else %}<p class="empty">경기 이벤트가 아직 없어요. 위 "분석 다시 실행"에서 <b>이벤트</b> · <b>바디</b> · <b>추천 장면</b> 단계를 실행하면 추천 장면이 나와요.</p>{% endif %}
   {% else %}
   <div class="split hl" id="hl">
     <section class="split-main stack-sm">
       <div class="player">
         {% if preview_url %}<video id="short-player" src="{{ preview_url }}" preload="metadata" playsinline controls></video>
         {% else %}<div class="player-empty">원본 영상 주소가 없어 재생할 수 없어요</div>{% endif %}
-        {% with s=scenes.0 %}{% if s %}<span class="player-cap" id="hl-cap">{{ s.title }} · 경기 {{ s.game_time|default:"-" }} · {{ s.length|dur }}</span>{% endif %}{% endwith %}
+        {% with s=scenes.0 %}{% if s %}<span class="player-cap" id="hl-cap">{{ s.title }} · {{ s.meta }} · {{ s.length|dur }}</span>{% endif %}{% endwith %}
       </div>
       {% if scenes %}
       <div class="stack-xs">
@@ -180,6 +181,7 @@
         <span class="reason-h">이 장면을 고른 이유</span>
         <p>{{ s.reason|default:"(이유 없음)" }}</p>
         {% for w in s.warnings %}<p class="side-red small">{{ w }}</p>{% endfor %}
+        {% if s.characters %}<p class="small">나온 인물: {% for c in s.characters %}<span class="pill">{{ c.role|default:c.actor }}{% if c.role %} ({{ c.actor }}){% endif %}</span> {% endfor %}</p>{% endif %}
         <ul class="scene-events">{% for e in s.events %}<li><span class="mono">{{ e.game_time|default:"-" }}</span> <b class="side-{{ e.team }}">{{ e.label }}</b> {{ e.who }}{% for t in e.tag_labels %} <span class="pill">{{ t }}</span>{% endfor %}</li>{% endfor %}</ul>
         <span class="dim small">{% if s.source == "llm" %}LLM 추천 · {% elif s.source == "llm+fixed" %}LLM 추천, 코드가 구간을 고침 · {% elif s.source %}규칙 · {% endif %}원본 {{ s.span.start_sec|tc }} ~ {{ s.span.end_sec|tc }}{% if s.clip %} (장면 전체 {{ s.start_sec|tc }} ~ {{ s.end_sec|tc }}){% endif %}</span>
       </div>
@@ -194,11 +196,11 @@
       {% if not scenes %}<p class="empty">추천 장면이 없어요. "추천 장면" 단계를 실행했는지 확인하세요.</p>{% endif %}
       <ol class="pick-list">
         {% for s in scenes %}
-        <li class="pick-row{% if forloop.first %} is-sel{% endif %}" data-i="{{ forloop.counter0 }}" data-a="{{ s.span.start_sec }}" data-b="{{ s.span.end_sec }}" data-cap="{{ s.title }} · 경기 {{ s.game_time|default:'-' }} · {{ s.length|dur }}">
+        <li class="pick-row{% if forloop.first %} is-sel{% endif %}" data-i="{{ forloop.counter0 }}" data-a="{{ s.span.start_sec }}" data-b="{{ s.span.end_sec }}" data-cap="{{ s.title }} · {{ s.meta }} · {{ s.length|dur }}">
           <input type="checkbox" class="pick-box" name="scene" value="{{ s.span.start_sec }}~{{ s.span.end_sec }}|{{ s.event_ids }}" checked aria-label="{{ s.title }} 넣기">
           <button type="button" class="pick-main">
             <span class="pick-thumb">{% if preview_url %}{% include "web/_thumb.html" with src=preview_url t=s.thumb_sec %}{% endif %}<em class="mono">{{ s.length|dur }}</em></span>
-            <span class="pick-text"><span class="dim small">#{{ s.rank|default:forloop.counter }} · 경기 {{ s.game_time|default:"-" }}</span><b>{{ s.title }}</b></span>
+            <span class="pick-text"><span class="dim small">#{{ s.rank|default:forloop.counter }} · {{ s.meta }}</span><b>{{ s.title }}</b></span>
           </button>
         </li>
         {% endfor %}

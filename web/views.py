@@ -21,19 +21,21 @@ def _error(request, e):
 GAME_STATUS_LABELS = {"pending": "분석 전", "running": "분석 중", "done": "분석 완료", "failed": "실패"}
 STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments": "화면 종류", "roi_ocr": "화면 OCR",
                 "asr": "받아쓰기", "timeline": "이벤트", "context": "바디", "shorts": "추천 장면", "evaluate": "평가",
-                "characters": "등장인물"}
+                "characters": "등장인물", "highlights": "추천 장면"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
 # 영상 상세 탭: (탭, 이름, 있어야 하는 단계). 영상 장르의 단계 목록(api 장르 정의)에 그 단계가 있을 때만 보인다.
-# LoL: 추천 장면 · 컷 검수 · 대사 검수 · 원본 JSON, 드라마: 등장인물 · 대사 검수 · 원본 JSON
+# LoL: 추천 장면 · 컷 검수 · 대사 검수 · 원본 JSON, 드라마: 추천 장면 · 등장인물 · 대사 검수 · 원본 JSON
+# 추천 장면은 LoL shorts(킬·오브젝트 장면) · 드라마 highlights(LLM 이 대사로 고른 장면) 중 하나가 있으면 (같은 14번 응답 모양)
 # 컷 검수는 고친 컷이 context(LoL 바디)로 숏폼에 반영되므로 context 가 있는 장르만 (드라마는 segments 가 있어도 안 보임)
-GAME_TABS = [("shorts", "추천 장면", "shorts"), ("characters", "등장인물", "characters"), ("cuts", "컷 검수", "context"),
+GAME_TABS = [("shorts", "추천 장면", ("shorts", "highlights")), ("characters", "등장인물", "characters"), ("cuts", "컷 검수", "context"),
              ("lines", "대사 검수", "asr"), ("json", "원본 JSON", None)]
 # 분석 진행 화면에서 단계마다 붙이는 설명
 STAGE_NOTES = {"header": "op.gg 에서 경기·선수 정보를 가져와요", "preprocess": "영상을 분석하기 좋게 다듬어요",
                "segments": "컷이 바뀌는 지점을 찾아 장면을 나눠요 (LoL 은 경기·리플레이·쉬는 시간까지)", "roi_ocr": "화면의 시간·킬 수를 읽어요",
                "asr": "해설을 글로 옮겨요", "timeline": "킬·오브젝트 이벤트를 영상 시간에 맞춰요",
                "context": "이벤트 앞뒤 해설로 장면 구간을 잡아요", "shorts": "하이라이트에 넣을 장면을 골라 순위를 매겨요",
-               "evaluate": "결과를 평가해요", "characters": "영상 속 얼굴을 모아 출연진과 맞춰요"}
+               "evaluate": "결과를 평가해요", "characters": "영상 속 얼굴을 모아 출연진과 맞춰요",
+               "highlights": "AI 가 대사를 읽고 하이라이트 장면을 골라 제목을 붙여요"}
 # 장르마다 뜻이 다른 단계의 이름·설명 (header: LoL 은 op.gg 경기 정보, 드라마는 TMDB 작품·출연진)
 GENRE_STAGE_LABELS = {"drama": {"header": "작품·출연진", "segments": "장면 나누기"}}
 GENRE_STAGE_NOTES = {"drama": {"header": "TMDB 에서 작품·출연진·배우 사진을 가져와요", "segments": "컷이 바뀌는 지점을 찾아 장면을 나눠요",
@@ -207,7 +209,7 @@ def _card(g, runnable=None):
         g["next"] = None
     elif g["analyze_status"] == "failed":
         g["next"] = "실패한 단계를 다시 실행하세요"
-    elif "shorts" in done:  # 장르에 있는 단계만 오므로 장르를 따로 묻지 않는다 (LoL 만 shorts, 드라마만 characters)
+    elif "shorts" in done or "highlights" in done:  # 장르에 있는 단계만 오므로 장르를 따로 묻지 않는다 (LoL shorts, 드라마 highlights·characters)
         g["next"] = "추천 장면 고르기"
     elif "characters" in done:
         g["next"] = "등장인물 확인"
@@ -281,7 +283,8 @@ def line_review(request, game_id, line_id):
 def _game_tabs(game):
     """이 영상 장르에 맞는 탭 [(탭, 이름)]."""
     have = {s["stage"] for s in game["stages"]}
-    return [(k, label) for k, label, need in GAME_TABS if need is None or need in have]
+    return [(k, label) for k, label, need in GAME_TABS
+            if need is None or (need in have if isinstance(need, str) else bool(have & set(need)))]
 
 
 def game_detail(request, game_id):
@@ -541,7 +544,7 @@ def _shorts_context(game_id, game, query):
         if e.status != 404:
             raise
         body = None  # 이벤트 단계를 아직 안 돌림
-    ctx = {"events": None, "preview_url": game.get("video_url")}
+    ctx = {"events": None, "preview_url": game.get("video_url"), "drama": game.get("genre") == "drama"}
     if body is None:
         return ctx
     events = [_decorate(e) for e in body["events"]]
@@ -555,11 +558,21 @@ def _shorts_context(game_id, game, query):
         s["length"] = clip["end_sec"] - clip["start_sec"]
         s["thumb_sec"] = round((clip["start_sec"] + clip["end_sec"]) / 2, 1)
         s["game_time"] = next((e["game_time"] for e in s["events"] if e.get("game_time")), None)
+        s["meta"] = f"경기 {s['game_time']}" if s["game_time"] else _people(s.get("characters"))
         s["event_ids"] = ",".join(str(e["id"]) for e in s["events"])
         s["left_pct"] = round(clip["start_sec"] * 100 / total, 2)
         s["width_pct"] = max(0.6, round(s["length"] * 100 / total, 2))
     ctx.update(events=events, scenes=scenes, lengths=HIGHLIGHT_LENGTHS)
     return ctx
+
+
+def _people(chars):
+    """드라마 추천 장면에 나온 인물 → "가경 · 태웅 외 2명" (배역 이름 "이가경 / 금서희" 는 앞 이름만). 없으면 "-"."""
+    names = [(c.get("role") or c.get("actor") or "").split("/")[0].strip() for c in chars or []]
+    names = [n for n in names if n]
+    if not names:
+        return "-"
+    return " · ".join(names[:2]) + (f" 외 {len(names) - 2}명" if len(names) > 2 else "")
 
 
 # 타이틀 화면용: 경기 + 이벤트 + 추천 장면 (예전 팬 화면에서 옮겨 옴)

@@ -161,3 +161,31 @@ class StageLabelTest(SimpleTestCase):
         drama = views._run_stages({"key": "drama", "runnable": ["header", "asr"], "default": ["header"]})
         self.assertEqual(drama[0], ("header", "작품·출연진 (TMDB, 작품 이름이 있을 때)", True))
         self.assertIn("op.gg", views._run_stages({"key": "lol", "runnable": ["header"], "default": []})[0][1])
+
+
+@mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
+class DramaHighlightsTabTest(SimpleTestCase):
+    """드라마도 highlights 단계가 있으면 추천 장면 탭 (14번 scenes, 경기 시간 대신 나온 인물)."""
+
+    def test_tab_and_scene_meta(self, _):
+        game = {**DRAMA_GAME, "stages": DRAMA_GAME["stages"] + [{"stage": "highlights", "status": "done", "elapsed_sec": 4}]}
+        body = {"events": [], "scenes": [{"id": "h1", "rank": 1, "start_sec": 10.0, "end_sec": 40.0, "duration_sec": 30.0,
+                                          "cuts": [], "events": [], "title": "가경의 거짓말", "titles": [], "reason": "반전",
+                                          "clip": {"start_sec": 10.0, "end_sec": 40.0}, "source": "llm", "warnings": [],
+                                          "characters": [{"id": "char-1", "actor": "김유정", "role": "이가경 / 금서희"},
+                                                         {"id": "char-2", "actor": "진영", "role": "김태웅"},
+                                                         {"id": "char-3", "actor": "진선규", "role": "강지훈"}]}]}
+        with mock.patch("web.views.api.get_game", return_value=game), \
+             mock.patch("web.views.api.get_game_events", return_value=body):
+            r = self.client.get("/games/2/?tab=shorts")
+        self.assertEqual([k for k, _ in r.context["tabs"]], ["shorts", "characters", "lines", "json"])
+        self.assertEqual(r.context["scenes"][0]["meta"], "이가경 · 김태웅 외 1명")
+        self.assertContains(r, "가경의 거짓말")
+        self.assertNotContains(r, "경기 -")
+
+    def test_empty_message(self, _):
+        game = {**DRAMA_GAME, "stages": DRAMA_GAME["stages"] + [{"stage": "highlights", "status": "pending", "elapsed_sec": None}]}
+        with mock.patch("web.views.api.get_game", return_value=game), \
+             mock.patch("web.views.api.get_game_events", side_effect=ApiError("없음", 404)):
+            r = self.client.get("/games/2/?tab=shorts")
+        self.assertContains(r, "AI 가 대사를 읽고")
