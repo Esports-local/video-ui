@@ -137,7 +137,7 @@
         <tbody>
           {% for s in person.scenes %}
           <tr>
-            <td><input type="checkbox" name="clip" value="|{{ s.start_sec }}~{{ s.end_sec }}|" checked aria-label="{{ s.start_sec|tc }} 구간 넣기"></td>
+            <td><input type="checkbox" name="clip" value="|{{ s.start_sec }}~{{ s.end_sec }}|" data-len="{{ s.length }}"{% if s.checked %} checked{% endif %} aria-label="{{ s.start_sec|tc }} 구간 넣기"></td>
             <td class="mono">{{ s.start_sec|tc }} ~ {{ s.end_sec|tc }}</td>
             <td class="mono dim">{{ s.length|dur }}</td>
             <td class="dim">{{ s.lines }}줄{% if s.speaks %} · 직접 {{ s.speaks }}줄{% endif %}</td>
@@ -151,6 +151,7 @@
       </table>
       {% if person.scenes %}
       <div class="scene-actions">
+        <span class="dim small" id="person-total"></span>
         <label class="sr-only" for="person-title">제목</label>
         <input id="person-title" name="title" value="{{ person_title }}" placeholder="제목" maxlength="30" class="title-input">
         <button class="btn small">고른 구간으로 만들기</button>
@@ -158,6 +159,20 @@
       {% endif %}
     </form>
   </details>
+  <script>
+  (() => {  // 인물로 만들기: 고른 구간 합계 (기본은 90초까지만 체크, 넘으면 빨간 글씨)
+    const total = document.getElementById("person-total");
+    if (!total) return;
+    const boxes = [...total.closest("form").querySelectorAll('input[name="clip"]')];
+    const show = () => {
+      const sec = boxes.filter(b => b.checked).reduce((s, b) => s + Number(b.dataset.len || 0), 0);
+      total.textContent = `고른 구간 ${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}` + (sec > 180 ? " · 3분 넘음" : "");
+      total.classList.toggle("side-red", sec > 180);
+    };
+    boxes.forEach(b => b.addEventListener("change", show));
+    show();
+  })();
+  </script>
   {% endif %}
   <script>
   (() => {

@@ -194,6 +194,9 @@ def _make_context(game_id, game, query):
     return ctx
 
 
+PEOPLE_TARGET_SEC = 90  # 인물로 만들기 기본 체크 길이 (숏폼 한 편)
+
+
 def _first_name(cast):
     """배역 이름 "이가경 / 금서희" → "이가경" (없으면 배우 이름)."""
     return ((cast or {}).get("role") or (cast or {}).get("actor") or "").split("/")[0].strip()
@@ -204,9 +207,7 @@ def _people_context(game_id, query):
     LoL 의 "조건으로 만들기"(킬한 선수)와 같은 자리. 등장인물 분석 전이면(404) 칸을 숨긴다. 기본은 가장 오래 나온 인물."""
     try:
         data = api.get_game_characters(game_id)
-    except ApiError as e:
-        if e.status != 404:
-            raise
+    except ApiError:  # 등장인물 전(404)이든 api 오류든 이 칸만 숨긴다 (추천 장면·만든 숏폼은 그대로 보이게)
         return {"people": None}
     people = []
     for f in data.get("faces") or []:
@@ -218,6 +219,11 @@ def _people_context(game_id, query):
     people.sort(key=lambda p: -p["total"])
     who = (query.get("who") or "").strip()
     picked = next((p for p in people if p["id"] == who), None) or (people[0] if people else None)
+    if picked:  # 기본 체크는 앞에서부터 PEOPLE_TARGET_SEC 까지 (전부 체크하면 주인공은 수십 분짜리가 된다). 첫 구간은 항상
+        used = 0.0
+        for s in picked["scenes"]:
+            s["checked"] = used == 0 or used + s["length"] <= PEOPLE_TARGET_SEC
+            used += s["length"] if s["checked"] else 0
     return {"people": people, "person": picked, "person_open": bool(who),
             "person_title": f"{picked['name']} 장면 모음"[:30] if picked else ""}
 

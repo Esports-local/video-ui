@@ -261,7 +261,8 @@ class MakeShortsTabTest(SimpleTestCase):
             r = self.client.get("/videos/2/?tab=make")
             self.assertEqual([p["id"] for p in r.context["people"]], ["char-2", "char-1"])  # 오래 나온 순, 배우 없는 얼굴은 빠짐
             self.assertContains(r, "인물로 만들기")
-            self.assertContains(r, 'name="clip" value="|30.0~80.0|"')
+            self.assertContains(r, 'name="clip" value="|30.0~80.0|" data-len="50.0" checked')
+            self.assertContains(r, 'id="person-total"')
             self.assertEqual(r.context["person_title"], "사토 장면 모음")
             r = self.client.get("/videos/2/?tab=make&who=char-1")
         self.assertEqual(r.context["person_title"], "이가경 장면 모음")
