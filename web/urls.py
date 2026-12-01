@@ -1,5 +1,4 @@
 from django.urls import path
-from django.views.generic import RedirectView
 
 from . import views
 
@@ -21,5 +20,5 @@ urlpatterns = [
     path("videos/<int:game_id>/cuts/add/", views.cut_add, name="cut_add"),
     path("videos/<int:game_id>/cuts/added/<int:added_id>/remove/", views.cut_added_remove, name="cut_added_remove"),
     path("videos/<int:game_id>/cuts/apply/", views.cut_apply, name="cut_apply"),
-    path("games/<path:rest>", RedirectView.as_view(url="/videos/%(rest)s", query_string=True)),  # 예전 주소 (12-01 영상으로 통일)
+    path("games/<path:rest>", views.old_games_url),  # 예전 주소 (12-01 영상으로 통일)
 ]

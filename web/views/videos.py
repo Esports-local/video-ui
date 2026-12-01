@@ -1,6 +1,7 @@
 """영상 목록 · 올리기 · 상세(탭 나누기) · 분석 실행, 시작 화면(/)·타이틀 화면(/intro/)."""
 import json
 
+from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.utils.http import urlencode
 from django.views.decorators.http import require_POST
@@ -308,3 +309,12 @@ def intro(request):
     except ApiError:
         hero = None
     return render(request, "web/intro.html", {"hero": hero})
+
+
+def old_games_url(request, rest):
+    """예전 ui 주소 /games/... → /videos/... (12-01). 307 이라 POST 는 POST 그대로 간다
+    (주소를 바꾸기 전에 열어 둔 화면의 저장 요청이 302 로 GET 이 되어 405 가 나지 않게)."""
+    url = f"/videos/{rest}"
+    if request.META.get("QUERY_STRING"):
+        url += "?" + request.META["QUERY_STRING"]
+    return HttpResponseRedirect(url, status=307)

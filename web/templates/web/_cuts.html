@@ -1,11 +1,13 @@
 {% load static fmt %}
-{# 컷 탭: segments 단계의 장면 전환이 맞는지 원본 영상으로 확인한다. 화면 구성은 플레이어 + 타임라인 + 선택한 전환 하나 (전환 목록·앞뒤 프레임 줄은 12-01 뺌) #}
+{# 컷 탭: segments 단계의 장면 전환이 맞는지 원본 영상으로 확인한다. 화면 구성은 플레이어 + 타임라인 + 선택한 전환 하나 (전환 목록·앞뒤 프레임 줄은 12-01 뺌).
+   보기 모드(기본)는 재생·이동만, 수정 모드에서만 통과·불통·고치기·추가·반영을 저장한다 (cuts.js, 브라우저에 기억) #}
 <div class="toolbar cut-summary">
   <span class="mono">전환 {{ cut_count }}개 · 장면 {{ segment_count }}개</span>
   <span class="cut-legend">{% for k, label, n in transition_kinds %}<span class="kchip is-{{ k }}">{{ label }} {{ n }}</span>{% endfor %}</span>
   <span class="cut-legend">{% for k, label, n in cut_kinds %}<span class="kchip k-{{ k }}">{{ label }} {{ n }}</span>{% endfor %}</span>
 </div>
 <div class="toolbar cut-review-bar">
+  <button type="button" class="btn small ghost" id="cut-mode" aria-pressed="false" title="수정 모드에서만 검수·수정이 저장된다 (q)">수정 모드 켜기</button>
   <span id="cut-review-summary" class="mono">검수 {{ cut_summary.pass|add:cut_summary.fail }}/{{ cut_summary.total }} · <span class="v-pass">통과 {{ cut_summary.pass }}</span> · <span class="v-fail">불통 {{ cut_summary.fail }}</span> · <span class="gold">고침 {{ cut_summary.fixed|default:0 }} · 추가 {{ cut_summary.added|default:0 }}</span></span>
   <span class="tabs" id="cut-filter">
     <button type="button" data-filter="" aria-pressed="true">전체</button>
@@ -13,8 +15,9 @@
     <button type="button" data-filter="fail" aria-pressed="false">불통</button>
     <button type="button" data-filter="fixed" aria-pressed="false">고친 것</button>
   </span>
-  <span class="dim small">거르기는 ← → 로 옮겨 갈 전환을 고른다 · 선택한 전환: 1 통과 · 2 불통 · 0 지우기 (누르면 다음 전환으로) · m 재생 위치로 옮기기 · k 종류 바꾸기 · x 전환 아님 · a 재생 위치에 전환 추가</span>
-  <button type="button" class="btn small" id="cut-apply" title="고친 컷으로 구간·숏폼 후보를 다시 만든다 (context · shorts 다시 실행)">숏폼에 반영</button>
+  <span class="dim small">거르기는 ← → 로 옮겨 갈 전환을 고른다</span>
+  <span class="dim small edit-only">선택한 전환: 1 통과 · 2 불통 · 0 지우기 (누르면 다음 전환으로) · m 재생 위치로 옮기기 · k 종류 바꾸기 · x 전환 아님(켜고 끄기) · d 지우기(재생 위치의 추가한 전환, 없으면 선택한 전환) · a 재생 위치에 전환 추가 · q 수정 모드 끄기</span>
+  <button type="button" class="btn small edit-only" id="cut-apply" title="{% if game.genre == 'drama' %}고친 컷으로 장면을 다시 나누고 추천 장면을 다시 고른다 (highlights 다시 실행, AI 다시 부름){% else %}고친 컷으로 구간·숏폼 후보를 다시 만든다 (context · shorts 다시 실행){% endif %}">숏폼에 반영</button>
   {% csrf_token %}
 </div>
 {% if not cuts.video_url %}
@@ -32,7 +35,7 @@
       <span class="mono cut-clock" id="cut-clock">-</span>
       <span class="cut-now" id="cut-now"></span>
     </div>
-    <p class="dim small cut-keys">← → 컷 이동 · 스페이스 재생 · Enter 컷 앞뒤 재생 · s 배속 · , . 한 프레임 · 타임라인 ⌘/Ctrl+휠 확대, 휠 이동</p>
+    <p class="dim small cut-keys">← → 컷 이동 · 스페이스 재생 · Enter 컷 앞뒤 재생 · s 배속 · , . 한 프레임 · q 수정 모드 켜고 끄기 · 타임라인 ⌘/Ctrl+휠 확대, 휠 이동</p>
   </div>
   <div class="cut-timeline">
     <div class="cut-zoom">
@@ -49,20 +52,21 @@
   <aside class="cut-side">
     <section class="cut-sel" id="cut-sel" aria-live="polite">
       <h4 class="small">선택한 전환 <span class="dim mono" id="cut-sel-pos"></span></h4>
-      <p class="dim small" id="cut-sel-empty">타임라인의 전환을 누르거나 ← → 로 고르세요.</p>
+      <p class="dim small" id="cut-sel-empty">{% if cut_count %}타임라인의 전환을 누르거나 ← → 로 고르세요.{% else %}찾은 장면 전환이 없습니다.{% endif %}</p>
       <div class="cut-meta" id="cut-sel-body" hidden>
         <strong class="mono" id="cut-sel-id"></strong>
         <span class="mono gold" id="cut-sel-clock"></span>
         <span class="kchip" id="cut-sel-kind"></span>
+        <span class="kchip" id="cut-sel-black" hidden>검은 화면</span>
         <span class="dim small" id="cut-sel-scene"></span>
         <span class="kchip is-fixed cut-fix" id="cut-sel-fix" hidden></span>
-        <span class="cut-edit">
+        <span class="cut-edit edit-only">
           <button type="button" class="ebtn" data-edit="move" title="지금 재생 위치로 옮기기 (m)">위치</button>
           <button type="button" class="ebtn" data-edit="kind" title="컷 → 디졸브 → 와이프 (k)">종류</button>
-          <button type="button" class="ebtn" data-edit="remove" title="전환이 아님 (x)">전환 아님</button>
+          <button type="button" class="ebtn" data-edit="remove" title="전환이 아님 (x, 지우기 d)">전환 아님</button>
           <button type="button" class="ebtn" data-edit="clear" title="수정 되돌리기" hidden>되돌리기</button>
         </span>
-        <span class="cut-verdict">
+        <span class="cut-verdict edit-only">
           <button type="button" class="vbtn v-pass" data-verdict="pass" aria-pressed="false">통과</button>
           <button type="button" class="vbtn v-fail" data-verdict="fail" aria-pressed="false">불통</button>
         </span>

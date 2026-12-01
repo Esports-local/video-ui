@@ -55,10 +55,18 @@ def cut_added_remove(request, game_id, added_id):
     return _cut_json(lambda: api.remove_added_cut(game_id, added_id))
 
 
+# 고친 컷을 숏폼에 반영할 때 다시 돌리는 단계 (api 가 이 단계에 수정본 cut_fixes 를 같이 넘긴다)
+APPLY_STAGES = {"lol": ["context", "shorts"],  # 구간 → 숏폼 후보
+                "drama": ["highlights"]}       # 장면 → 추천 장면 경계 (LLM 다시 부름)
+
+
 @require_POST
 def cut_apply(request, game_id):
-    """고친 컷을 숏폼에 반영: context · shorts 를 다시 돌린다 (9번, api 가 수정본을 analyzer 에 같이 넘긴다)."""
-    return _cut_json(lambda: api.analyze_game(game_id, ["context", "shorts"]))
+    """고친 컷을 숏폼에 반영: 장르마다 APPLY_STAGES 를 다시 돌린다 (9번)."""
+    def run():
+        genre = api.get_game(game_id).get("genre") or "lol"
+        return api.analyze_game(game_id, APPLY_STAGES.get(genre, APPLY_STAGES["lol"]))
+    return _cut_json(run)
 
 
 def _cut_source(data):
@@ -108,8 +116,8 @@ def _cuts_context(game, seg, cut_reviews=None):
     # 스크립트에는 타임라인에 필요한 것만
     data = {"video_url": game.get("video_url"), "range": [lo, hi] if segments and hi > lo else None,
             "labels": CUT_KIND_LABELS,
-            "segments": [{k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end")} for s in segments],
-            "transitions": [{**{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind")},
+            "segments": [{k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end", "transition_in")} for s in segments],
+            "transitions": [{**{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind", "black")},
                              "verdict": verdicts.get(tr["id"]), "fix": fixes.get(tr["id"])} for tr in transitions],
             "added": [{k: a.get(k) for k in ("id", "start_sec", "end_sec", "kind")} for a in added],
             "review_url": f"/videos/{game['id']}/cuts/0/review/",  # 0 자리에 전환 id

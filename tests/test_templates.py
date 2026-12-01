@@ -101,29 +101,52 @@ FACES = {"tmdb": {"id": 1, "name": "작품"}, "cast": [{"id": 7, "role": "주인
 
 @mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
 class GenreTabsTest(SimpleTestCase):
-    """영상 상세 탭은 장르 단계 목록을 따른다 (드라마: 등장인물 · 대사 검수 · 원본 JSON)."""
+    """영상 상세 탭은 장르 단계 목록을 따른다 (드라마: 등장인물 · 컷 검수 · 대사 검수 · 원본 JSON)."""
 
     def test_drama_tabs_and_characters_inside(self, _):
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.get_game_characters", return_value=FACES):
             r = self.client.get("/videos/2/")
-        self.assertEqual([k for k, _ in r.context["tabs"]], ["characters", "lines", "json"])
+        self.assertEqual([k for k, _ in r.context["tabs"]], ["characters", "cuts", "lines", "json"])
         self.assertEqual(r.context["tab"], "characters")  # 첫 탭
         self.assertContains(r, "주인공")
         self.assertEqual([f["id"] for f in r.context["faces"]], ["char-1", "char-10"])  # 맞춘 얼굴만, 많이 나온 순
         self.assertContains(r, "못 맞춘 얼굴 1명은 숨겼어요")
         self.assertNotContains(r, "?tab=shorts")
-        self.assertNotContains(r, "?tab=cuts")
 
     def test_drama_ignores_lol_tab_and_json_stages(self, _):
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.get_game_characters", side_effect=ApiError("없음", 404)), \
              mock.patch("web.views.api.get_game_analysis", return_value={"schema_version": "3.1.0"}):
-            r = self.client.get("/videos/2/?tab=cuts")
+            r = self.client.get("/videos/2/?tab=make")
             self.assertEqual(r.context["tab"], "characters")
             self.assertContains(r, "아직 얼굴 분석 결과가 없어요")
             r = self.client.get("/videos/2/?tab=json")
         self.assertContains(r, "3.1.0")  # analyzer.json 통째로
+
+    def test_drama_cuts_tab_and_apply(self, _):
+        """드라마도 컷 검수 탭이 있고, 숏폼에 반영은 highlights 를 다시 돌린다 (LoL 은 context · shorts)."""
+        analysis = {"header": {"transitions": [{"id": 1, "start_sec": 5.0, "end_sec": 5.0, "kind": "cut", "black": True,
+                                                "before": {"start_sec": 0.0, "end_sec": 5.0, "kind": None},
+                                                "after": {"start_sec": 5.0, "end_sec": 9.0, "kind": None}}]}}
+        with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
+             mock.patch("web.views.api.get_game_analysis", return_value=analysis), \
+             mock.patch("web.views.api.get_cut_reviews", return_value={"reviews": [], "added": []}):
+            r = self.client.get("/videos/2/?tab=cuts")
+        self.assertEqual(r.context["tab"], "cuts")
+        self.assertTrue(r.context["cuts"]["transitions"][0]["black"])
+        self.assertEqual(r.context["cuts"]["segments"][1]["transition_in"], 1)
+        self.assertContains(r, 'id="cut-apply"')
+        with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
+             mock.patch("web.views.api.analyze_game", return_value={"id": 2}) as run:
+            self.client.post("/videos/2/cuts/apply/")
+        run.assert_called_once_with(2, ["highlights"])
+
+    def test_old_games_url_keeps_post(self, _):
+        """예전 /games/ 주소는 307 로 넘겨 POST 가 POST 로 간다."""
+        r = self.client.post("/games/2/cuts/3/review/?x=1", {"verdict": "pass"})
+        self.assertEqual(r.status_code, 307)
+        self.assertEqual(r["Location"], "/videos/2/cuts/3/review/?x=1")
 
     def test_old_characters_url_redirects(self, _):
         r = self.client.get("/videos/2/characters/")
@@ -178,7 +201,7 @@ class DramaHighlightsTabTest(SimpleTestCase):
         with mock.patch("web.views.api.get_game", return_value=game), \
              mock.patch("web.views.api.get_game_events", return_value=body):
             r = self.client.get("/videos/2/?tab=shorts")
-        self.assertEqual([k for k, _ in r.context["tabs"]], ["shorts", "make", "characters", "lines", "json"])
+        self.assertEqual([k for k, _ in r.context["tabs"]], ["shorts", "make", "characters", "cuts", "lines", "json"])
         self.assertEqual(r.context["scenes"][0]["meta"], "이가경 · 김태웅 외 1명")
         self.assertContains(r, "가경의 거짓말")
         self.assertNotContains(r, "경기 -")

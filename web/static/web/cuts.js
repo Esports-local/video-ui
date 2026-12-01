@@ -3,6 +3,8 @@
 // 구성: 플레이어 + 시간축 타임라인(장면 종류 색, 전환 표시, 재생 위치) + 선택한 전환 하나의 검수·수정 칸.
 // 전환 목록·앞뒤 프레임 줄은 12-01 뺐다 (전환은 타임라인과 영상으로 본다). 이동은 자동 재생하지 않고 재생은 스페이스로, 배속은 s.
 // 거르기(미검수·불통·고친 것)는 ←/→ 로 옮겨 갈 전환을 고르고, 안 맞는 전환은 타임라인에서 흐리게 한다.
+// 보기 모드(기본)는 재생·이동만 한다. 수정 모드(q 로 켜고 끔)에서만 검수·수정·추가·지우기·반영 버튼과 키(1 2 0 m k x a d)가 동작한다 (localStorage 에 기억).
+// d 지우기: 재생 위치 0.5초 안에 추가한 전환이 있으면 그것을 지우고, 아니면 선택한 전환을 "전환 아님"으로 (x 는 켜고 끄기).
 // 수정(fix)은 통과·불통과 따로 저장된다: 재생 위치로 옮기기(m), 종류(k), 전환 아님(x), 재생 위치에 추가(a).
 // 고친 컷은 "숏폼에 반영"(context · shorts 다시 실행)을 눌러야 숏폼 후보에 들어간다.
 (() => {
@@ -42,6 +44,8 @@
   let stopAt = null;        // 앞뒤 재생: 이 시각에 멈춘다
   let now = R0;
   let filter = "";          // "" · unchecked · fail · fixed
+  let editing = false;      // 수정 모드
+  try { editing = localStorage.getItem("cuts-edit") === "1"; } catch (e) { /* 저장소를 못 쓰면 보기 모드 */ }
   const matches = (tr) => (filter === "unchecked" ? !tr.verdict : filter === "fail" ? tr.verdict === "fail"
     : filter === "fixed" ? !!tr.fix : true);
 
@@ -156,13 +160,14 @@
     selBody.hidden = sel < 0;
     if (sel < 0) { selEl("pos").textContent = ""; return; }
     const tr = trans[sel];
-    const p = pos(tr);
-    const after = segAt(tr.end_sec + 0.01);
+    // 다음 장면은 전환 번호로 (구간이 겹칠 수 있어 시각으로 찾지 않는다). 번호가 없는 옛 결과만 시각으로
+    const after = segs.find((s) => s.transition_in === tr.id) || segAt(tr.end_sec + 0.01);
     selEl("pos").textContent = `${sel + 1} / ${trans.length}`;
     selEl("id").textContent = `#${tr.id}`;
     selEl("clock").textContent = mmss(tr.start_sec);
-    const k = selEl("kind");
-    k.className = `kchip is-${p.kind}`;
+    const k = selEl("kind");   // 원래 종류 (고친 종류는 고침 칩에)
+    k.className = `kchip is-${tr.kind}`;
+    selEl("black").hidden = !tr.black;
     const dur = tr.end_sec - tr.start_sec;
     k.textContent = `${KIND_KO[tr.kind] || tr.kind}${dur > 0.05 ? ` ${dur.toFixed(1)}초` : ""}`;
     selEl("scene").textContent = after ? `→ ${kindLabel(after.kind)}${after.game_start ? ` · 경기 ${after.game_start}` : ""}` : "";
@@ -191,7 +196,7 @@
 
   // 다음·이전 전환 (거르기에 맞는 것만). 아직 고른 전환이 없으면 지금 위치 기준
   function step(dir) {
-    if (!trans.length) return;
+    if (!trans.length) { nowLabel.textContent = "찾은 장면 전환이 없습니다"; return; }
     const ok = trans.map((tr, i) => (matches(tr) ? i : -1)).filter((i) => i >= 0);
     if (!ok.length) { nowLabel.textContent = "거르기에 맞는 전환이 없습니다"; return; }
     let i;
@@ -279,9 +284,14 @@
     const acts = {
       ArrowLeft: () => step(-1), ArrowRight: () => step(1), Space: toggle, Enter: playAround,
       KeyS: cycleRate, Comma: () => nudge(-FRAME), Period: () => nudge(FRAME),
+      KeyQ: () => setMode(!editing),
+    };
+    const editActs = {
       Digit1: () => judgeSel("pass"), Digit2: () => judgeSel("fail"), Digit0: () => judgeSel(null),
       KeyM: () => editSel("move"), KeyK: () => editSel("kind"), KeyX: () => editSel("remove"), KeyA: addHere,
+      KeyD: deleteHere, Delete: deleteHere, Backspace: deleteHere,
     };
+    if (editing) Object.assign(acts, editActs);
     const act = acts[e.code];
     if (!act) return;
     e.preventDefault();
@@ -374,7 +384,7 @@
     addedList.innerHTML = added.length ? added.map((ad) =>
       `<li data-id="${ad.id}"><button type="button" class="ebtn" data-seek="${ad.start_sec}">${mmss(ad.start_sec)}</button>`
       + ` <span class="kchip is-${esc(ad.kind)}">${esc(KIND_KO[ad.kind] || ad.kind)}</span>`
-      + ` <button type="button" class="ebtn" data-remove="${ad.id}">지우기</button></li>`).join("")
+      + ` <button type="button" class="ebtn edit-only" data-remove="${ad.id}">지우기</button></li>`).join("")
       : '<li class="dim small">없음</li>';
   }
 
@@ -392,27 +402,43 @@
     }
   }
 
-  addedList.addEventListener("click", async (e) => {
-    const s = e.target.closest("[data-seek]");
-    if (s) { if (player) player.pause(); seek(Number(s.dataset.seek)); s.blur(); return; }
-    const rm = e.target.closest("[data-remove]");
-    if (!rm) return;
+  async function removeAdded(id) {
     try {
-      const res = await post(data.added_remove_url.replace("/added/0/", `/added/${rm.dataset.remove}/`), {});
+      const res = await post(data.added_remove_url.replace("/added/0/", `/added/${id}/`), {});
       added.splice(added.findIndex((x) => x.id === res.id), 1);
       renderAdded();
       renderTimeline();
       showSummary(res.summary);
+      nowLabel.textContent = "추가한 전환을 지웠습니다";
     } catch (err) {
       nowLabel.textContent = `지우기 실패: ${err.message}`;
     }
+  }
+
+  // d · Delete: 재생 위치 가까이(0.5초) 추가한 전환이 있으면 그것을, 아니면 선택한 원래 전환을 지운다(전환 아님)
+  function deleteHere() {
+    const near = added.filter((ad) => Math.abs(ad.start_sec - now) <= 0.5)
+      .sort((x, y) => Math.abs(x.start_sec - now) - Math.abs(y.start_sec - now))[0];
+    if (near) return removeAdded(near.id);
+    if (sel < 0) { nowLabel.textContent = "지울 전환을 먼저 고르세요"; return; }
+    const tr = trans[sel];
+    if (tr.fix && tr.fix.removed) { nowLabel.textContent = `#${tr.id} 는 이미 지웠습니다 (되돌리기는 x)`; return; }
+    save(sel, { fix: { removed: true } });
+  }
+
+  addedList.addEventListener("click", (e) => {
+    const s = e.target.closest("[data-seek]");
+    if (s) { if (player) player.pause(); seek(Number(s.dataset.seek)); s.blur(); return; }
+    const rm = e.target.closest("[data-remove]");
+    if (!rm || !editing) return;
+    removeAdded(rm.dataset.remove);
   });
 
-  applyBtn.addEventListener("click", async () => {
+  if (applyBtn) applyBtn.addEventListener("click", async () => {
     applyBtn.disabled = true;
     try {
       await post(data.apply_url, {});
-      window.location.href = data.game_url + "?tab=cuts";   // 세트 화면이 분석 진행을 보여 준다
+      window.location.href = data.game_url + "?tab=cuts";   // 영상 상세가 분석 진행을 보여 준다
     } catch (err) {
       applyBtn.disabled = false;
       nowLabel.textContent = `반영 실패: ${err.message}`;
@@ -422,7 +448,7 @@
   selBox.addEventListener("click", (e) => {
     const b = e.target.closest(".vbtn");
     const eb = e.target.closest(".ebtn");
-    if ((!b && !eb) || sel < 0) return;
+    if ((!b && !eb) || sel < 0 || !editing) return;
     if (b) judge(sel, b.getAttribute("aria-pressed") === "true" ? null : b.dataset.verdict);  // 같은 버튼을 다시 누르면 지움
     else edit(sel, eb.dataset.edit);
     (b || eb).blur();
@@ -436,6 +462,18 @@
     b.blur();
   });
   renderAdded();
+
+  // ------------------------------------------------------------ 보기 · 수정 모드
+  const modeBtn = document.getElementById("cut-mode");
+  function setMode(on) {
+    editing = on;
+    document.body.classList.toggle("cut-editing", on);
+    modeBtn.setAttribute("aria-pressed", String(on));
+    modeBtn.textContent = on ? "수정 모드 끄기" : "수정 모드 켜기";
+    try { localStorage.setItem("cuts-edit", on ? "1" : "0"); } catch (e) { /* 기억 못 해도 지금 화면은 바뀐다 */ }
+  }
+  modeBtn.addEventListener("click", () => { setMode(!editing); modeBtn.blur(); });
+  setMode(editing);
 
   renderTimeline();
   update();

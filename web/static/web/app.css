@@ -27,6 +27,8 @@
   --display: var(--sans);
   --serif: "Noto Serif KR", "AppleMyungjo", serif;
 }
+/* hidden 속성은 항상 숨김 (display 를 준 클래스가 브라우저 기본 [hidden] 을 이기지 않게) */
+[hidden] { display: none !important; }
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.6 var(--sans); font-variant-numeric: tabular-nums; }
@@ -520,6 +522,9 @@ input[type=radio], input[type=checkbox] { accent-color: var(--ink); }
 .tl-cut.is-fixed { box-shadow: 0 0 0 2px var(--amber); }
 .tl-cut.is-removed { opacity: .25; }
 .tl-cut.is-dim { opacity: .2; }
+.tl-cut.is-sel.is-dim { opacity: 1; }  /* 거르기에 안 맞아도 선택한 전환은 보이게 */
+body:not(.cut-editing) .edit-only { display: none !important; }  /* 컷 탭 보기 모드 */
+#cut-mode[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
 .tl-cut.is-added { background: var(--amber); box-shadow: 0 0 0 1px var(--amber-w); }
 .cut-added-box { margin: 0; }
 .cut-added { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }

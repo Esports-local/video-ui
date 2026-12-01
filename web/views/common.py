@@ -16,11 +16,11 @@ STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments"
                 "characters": "등장인물", "highlights": "추천 장면"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
 # 영상 상세 탭: (탭, 이름, 있어야 하는 단계). 영상 장르의 단계 목록(api 장르 정의)에 그 단계가 있을 때만 보인다.
-# LoL: 추천 장면 · 컷 검수 · 대사 검수 · 원본 JSON, 드라마: 추천 장면 · 등장인물 · 대사 검수 · 원본 JSON
+# LoL: 추천 장면 · 컷 검수 · 대사 검수 · 원본 JSON, 드라마: 추천 장면 · 등장인물 · 컷 검수 · 대사 검수 · 원본 JSON
 # 추천 장면은 LoL shorts(킬·오브젝트 장면) · 드라마 highlights(LLM 이 대사로 고른 장면) 중 하나가 있으면 (같은 14번 응답 모양)
 # 숏폼 만들기(12-01)는 추천 장면 탭과 따로: 장면 골라 세로 숏폼 렌더(15번) · LoL 조건으로 모음 · 만든 숏폼(16·17번)
-# 컷 검수는 고친 컷이 context(LoL 바디)로 숏폼에 반영되므로 context 가 있는 장르만 (드라마는 segments 가 있어도 안 보임)
-GAME_TABS = [("shorts", "추천 장면", ("shorts", "highlights")), ("make", "숏폼 만들기", ("shorts", "highlights")), ("characters", "등장인물", "characters"), ("cuts", "컷 검수", "context"),
+# 컷 검수는 segments 가 있는 장르 모두 (12-01 드라마도). "숏폼에 반영"(context·shorts 다시 실행)은 LoL 만, 드라마는 검수·수정을 저장만 한다
+GAME_TABS = [("shorts", "추천 장면", ("shorts", "highlights")), ("make", "숏폼 만들기", ("shorts", "highlights")), ("characters", "등장인물", "characters"), ("cuts", "컷 검수", "segments"),
              ("lines", "대사 검수", "asr"), ("json", "원본 JSON", None)]
 # 분석 진행 화면에서 단계마다 붙이는 설명
 STAGE_NOTES = {"header": "op.gg 에서 경기·선수 정보를 가져와요", "preprocess": "영상을 분석하기 좋게 다듬어요",
