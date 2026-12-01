@@ -1,4 +1,5 @@
 {# 영상 상세의 등장인물 탭 (드라마). 뷰 _characters_context #}
+{% load fmt %}
 <p class="lead">영상 속 얼굴을 TMDB 출연진 사진과 비교해 이름을 붙였어요. 배우를 맞춘 얼굴만 보여요. 틀린 것만 고쳐 주세요.</p>
 {% if not data %}
   <p class="empty">아직 얼굴 분석 결과가 없어요. 분석이 끝나면 등장인물마다 배우 이름이 붙어요.</p>
@@ -33,6 +34,14 @@
         </select>
         <button class="btn ghost small" type="submit">저장</button>
       </form>
+      {% if f.samples %}
+      <details class="char-samples">
+        <summary>장면별 얼굴 {{ f.samples|length }}장 보기 <span class="dim">— 이 사람으로 묶인 얼굴이 맞는지 확인해요</span></summary>
+        <ul class="face-grid">
+          {% for s in f.samples %}<li><img src="{{ s.thumb_url }}" alt="{{ f.id }} {{ s.t|tc }}" loading="lazy"><span class="mono dim">{{ s.t|tc }}</span></li>{% endfor %}
+        </ul>
+      </details>
+      {% endif %}
     </li>
     {% endfor %}
   </ul>

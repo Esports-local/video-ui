@@ -57,7 +57,7 @@ def cut_added_remove(request, game_id, added_id):
 
 # 고친 컷을 숏폼에 반영할 때 다시 돌리는 단계 (api 가 이 단계에 수정본 cut_fixes 를 같이 넘긴다)
 APPLY_STAGES = {"lol": ["context", "shorts"],  # 구간 → 숏폼 후보
-                "drama": ["highlights"]}       # 장면 → 추천 장면 경계 (LLM 다시 부름)
+                "drama": ["vlm", "highlights"]}  # 장면 → 컷 설명(바뀐 컷만 다시 물음) · 추천 장면 경계 (LLM)
 
 
 @require_POST

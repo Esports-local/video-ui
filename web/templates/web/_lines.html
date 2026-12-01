@@ -32,6 +32,7 @@
         {% else %}
         <p class="line-src">{{ line.text }}</p>
         {% endif %}
+        {% if line.subtitle %}<div class="line-asr"><span class="tag">화면 자막</span><span>{{ line.subtitle }}</span></div>{% endif %}
         <details class="line-edit">
           <summary>{% if line.fixed %}다시 고치기{% else %}고치기{% endif %}</summary>
           <form class="edit-box" method="post" action="{% url 'line_review' game.id line.id %}">

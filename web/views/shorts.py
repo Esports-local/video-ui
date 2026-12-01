@@ -166,6 +166,7 @@ def _make_context(game_id, game, query):
         s["event_ids"] = ",".join(str(e["id"]) for e in s["events"])
     ctx.update(events=events, scenes=scenes, scene_title=scenes[0]["title"] if scenes else "")
     if drama:
+        ctx.update(_people_context(game_id, query))
         return ctx
     filters = {k: (query.get(k) or "").strip() for k in SHORT_FILTERS}
     q = (query.get("q") or "").strip()
@@ -191,6 +192,34 @@ def _make_context(game_id, game, query):
                event_type_options=[("kill", "킬"), ("objective", "오브젝트"), ("tower", "타워")],
                compile_title=title, has_replay=any(e.get("replay") for e in picked))
     return ctx
+
+
+def _first_name(cast):
+    """배역 이름 "이가경 / 금서희" → "이가경" (없으면 배우 이름)."""
+    return ((cast or {}).get("role") or (cast or {}).get("actor") or "").split("/")[0].strip()
+
+
+def _people_context(game_id, query):
+    """숏폼 만들기 탭 드라마 "인물로 만들기": 인물을 고르면 그 사람이 나온 구간(23번 scenes)을 이어 붙인다.
+    LoL 의 "조건으로 만들기"(킬한 선수)와 같은 자리. 등장인물 분석 전이면(404) 칸을 숨긴다. 기본은 가장 오래 나온 인물."""
+    try:
+        data = api.get_game_characters(game_id)
+    except ApiError as e:
+        if e.status != 404:
+            raise
+        return {"people": None}
+    people = []
+    for f in data.get("faces") or []:
+        scenes = [{**s, "length": s["end_sec"] - s["start_sec"]} for s in f.get("scenes") or []]
+        if not f.get("cast") or not scenes:
+            continue
+        people.append({"id": f["id"], "name": _first_name(f["cast"]), "actor": f["cast"].get("actor"), "scenes": scenes,
+                       "total": sum(s["end_sec"] - s["start_sec"] for s in scenes)})
+    people.sort(key=lambda p: -p["total"])
+    who = (query.get("who") or "").strip()
+    picked = next((p for p in people if p["id"] == who), None) or (people[0] if people else None)
+    return {"people": people, "person": picked, "person_open": bool(who),
+            "person_title": f"{picked['name']} 장면 모음"[:30] if picked else ""}
 
 
 def _people(chars):

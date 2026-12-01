@@ -119,6 +119,45 @@
       {% endif %}
     </form>
   </details>
+  {% elif people %}
+  <details class="card mk-cond"{% if person_open %} open{% endif %}>
+    <summary><b>인물로 만들기</b> <span class="dim small">고른 인물이 나온 장면을 이어 붙여요 (대화 중 상대 얼굴이 잠깐 나오는 구간은 포함)</span></summary>
+    <form method="get" class="field-grid short-filter">
+      <input type="hidden" name="tab" value="make">
+      <label>인물
+        <select name="who" onchange="this.form.submit()">{% for p in people %}<option value="{{ p.id }}"{% if person.id == p.id %} selected{% endif %}>{{ p.name }} ({{ p.actor }}) · {{ p.scenes|length }}구간 {{ p.total|dur }}</option>{% endfor %}</select>
+      </label>
+      <noscript><button class="btn small ghost">적용</button></noscript>
+    </form>
+    <form method="post" action="{% url 'game_action' game.id %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="short">
+      <table class="table">
+        <thead><tr><th></th><th class="mono">구간</th><th class="mono">길이</th><th>대사</th><th>첫 대사</th><th></th></tr></thead>
+        <tbody>
+          {% for s in person.scenes %}
+          <tr>
+            <td><input type="checkbox" name="clip" value="|{{ s.start_sec }}~{{ s.end_sec }}|" checked aria-label="{{ s.start_sec|tc }} 구간 넣기"></td>
+            <td class="mono">{{ s.start_sec|tc }} ~ {{ s.end_sec|tc }}</td>
+            <td class="mono dim">{{ s.length|dur }}</td>
+            <td class="dim">{{ s.lines }}줄{% if s.speaks %} · 직접 {{ s.speaks }}줄{% endif %}</td>
+            <td>{{ s.text|default:"-"|truncatechars:40 }}</td>
+            <td>{% if preview_url %}<button type="button" class="btn small ghost" data-play="{{ s.start_sec }}~{{ s.end_sec }}">미리보기</button>{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="empty">이 인물이 나온 구간이 없어요.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if person.scenes %}
+      <div class="scene-actions">
+        <label class="sr-only" for="person-title">제목</label>
+        <input id="person-title" name="title" value="{{ person_title }}" placeholder="제목" maxlength="30" class="title-input">
+        <button class="btn small">고른 구간으로 만들기</button>
+      </div>
+      {% endif %}
+    </form>
+  </details>
   {% endif %}
   <script>
   (() => {

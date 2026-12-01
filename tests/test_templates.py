@@ -140,7 +140,7 @@ class GenreTabsTest(SimpleTestCase):
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.analyze_game", return_value={"id": 2}) as run:
             self.client.post("/videos/2/cuts/apply/")
-        run.assert_called_once_with(2, ["highlights"])
+        run.assert_called_once_with(2, ["vlm", "highlights"])
 
     def test_old_games_url_keeps_post(self, _):
         """예전 /games/ 주소는 307 로 넘겨 POST 가 POST 로 간다."""
@@ -234,15 +234,40 @@ class MakeShortsTabTest(SimpleTestCase):
         with mock.patch("web.views.api.get_game", return_value=self.game()), \
              mock.patch("web.views.api.get_game_events", return_value=SCENES), \
              mock.patch("web.views.api.list_game_shorts", return_value=made), \
+             mock.patch("web.views.api.get_game_characters", side_effect=ApiError("없음", 404)), \
              mock.patch("web.views.api.get_short") as gs:
             r = self.client.get("/videos/2/?tab=make")
         self.assertEqual(r.context["tab"], "make")
+        self.assertNotContains(r, "인물로 만들기")  # 등장인물 분석 전이면 숨김
         self.assertContains(r, 'name="scene" value="10.0~40.0|"')
         self.assertNotContains(r, "대사 자막")  # 드라마도 자막 없음 (12-01 뺌)
         self.assertNotContains(r, "조건으로 만들기")  # LoL 만
         self.assertEqual((gs.call_count, r.context["shorts_pending"]), (0, True))  # 페이지는 17번을 부르지 않음 (화면이 따로 물음)
         self.assertNotContains(r, 'http-equiv="refresh"')  # 렌더 중이어도 새로고침하지 않음
         self.assertContains(r, 'data-short="7" data-status="rendering"')
+
+    def test_drama_people_short(self, _):
+        """인물로 만들기: 가장 오래 나온 인물이 기본, ?who= 로 바꾸고, 고른 구간을 clip 으로 보낸다."""
+        chars = {"faces": [
+            {"id": "char-1", "cast": {"role": "이가경 / 금서희", "actor": "김유정"},
+             "scenes": [{"start_sec": 0.0, "end_sec": 18.0, "lines": 3, "speaks": 1, "text": "안녕"}]},
+            {"id": "char-2", "cast": {"role": "사토", "actor": "진선규"},
+             "scenes": [{"start_sec": 30.0, "end_sec": 80.0, "lines": 5, "speaks": 0, "text": "응"}]},
+            {"id": "char-3", "cast": None, "scenes": [{"start_sec": 1.0, "end_sec": 5.0, "lines": 0, "speaks": 0, "text": None}]}]}
+        with mock.patch("web.views.api.get_game", return_value=self.game()), \
+             mock.patch("web.views.api.get_game_events", return_value=SCENES), \
+             mock.patch("web.views.api.list_game_shorts", return_value=[]), \
+             mock.patch("web.views.api.get_game_characters", return_value=chars):
+            r = self.client.get("/videos/2/?tab=make")
+            self.assertEqual([p["id"] for p in r.context["people"]], ["char-2", "char-1"])  # 오래 나온 순, 배우 없는 얼굴은 빠짐
+            self.assertContains(r, "인물로 만들기")
+            self.assertContains(r, 'name="clip" value="|30.0~80.0|"')
+            self.assertEqual(r.context["person_title"], "사토 장면 모음")
+            r = self.client.get("/videos/2/?tab=make&who=char-1")
+        self.assertEqual(r.context["person_title"], "이가경 장면 모음")
+        with mock.patch("web.views.api.create_short") as cs:
+            self.client.post("/videos/2/action/", {"action": "short", "clip": ["|0.0~18.0|"], "title": "이가경 장면 모음"})
+        self.assertEqual(cs.call_args.args, (2, [{"start_sec": 0.0, "end_sec": 18.0}], "이가경 장면 모음", []))
 
     def test_short_status_json(self, _):
         done = {"id": 7, "status": "done", "video_url": "http://s/a.mp4", "render_sec": 9.9, "attempts": 1, "error": None,
