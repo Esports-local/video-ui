@@ -42,7 +42,7 @@ def get_game(game_id):
 
 
 def get_game_lines(game_id, from_sec=None, to_sec=None):
-    """GET /games/{id}/lines — 대사 + 그 시점 화면 정보 + 조건별 번역"""
+    """GET /games/{id}/lines — 대사 + 그 시점 화면 정보"""
     params = {k: v for k, v in (("from_sec", from_sec), ("to_sec", to_sec)) if v is not None}
     return _http("GET", f"/games/{game_id}/lines", params=params)
 

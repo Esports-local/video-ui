@@ -1,0 +1,128 @@
+"""컷 검수 탭 (?tab=cuts). 타임라인·재생·키는 static/web/cuts.js."""
+import json
+
+from django.http import JsonResponse
+from django.views.decorators.http import require_POST
+
+from .. import api_client as api
+from ..api_client import ApiError
+from .common import CUT_KIND_LABELS
+
+
+TRANSITION_LABELS = {"cut": "컷", "dissolve": "디졸브", "wipe": "와이프"}
+
+
+def _cut_json(call):
+    """컷 탭 fetch 용: api 응답을 그대로, 오류는 {error} + 상태 코드."""
+    try:
+        return JsonResponse(call())
+    except ApiError as e:
+        return JsonResponse({"error": e.message}, status=e.status or 502)
+
+
+@require_POST
+def cut_review(request, game_id, transition_id):
+    """컷 탭에서 전환 하나의 통과·불통(verdict)과 수정(fix: JSON 문자열)을 저장한다. 보낸 칸만 바꾼다
+    (cuts.js 가 fetch 로 부른다, 화면을 다시 읽지 않음)."""
+    body = {}
+    if "verdict" in request.POST:
+        body["verdict"] = request.POST["verdict"] or None
+        if body["verdict"] not in (None, "pass", "fail"):
+            return JsonResponse({"error": "verdict 는 pass · fail · 빈 값"}, status=400)
+    if "fix" in request.POST:
+        try:
+            body["fix"] = json.loads(request.POST["fix"] or "null")
+        except ValueError:
+            return JsonResponse({"error": "fix 는 JSON 입니다"}, status=400)
+    if not body:
+        return JsonResponse({"error": "verdict 나 fix 를 보내야 합니다"}, status=400)
+    return _cut_json(lambda: api.review_cut(game_id, transition_id, body))
+
+
+@require_POST
+def cut_add(request, game_id):
+    """컷 탭에서 재생 위치에 전환 추가 (21번)."""
+    try:
+        start = float(request.POST.get("start_sec", ""))
+    except ValueError:
+        return JsonResponse({"error": "start_sec 는 숫자입니다"}, status=400)
+    return _cut_json(lambda: api.add_cut(game_id, start, request.POST.get("kind") or "cut"))
+
+
+@require_POST
+def cut_added_remove(request, game_id, added_id):
+    """추가한 전환 지우기 (22번)."""
+    return _cut_json(lambda: api.remove_added_cut(game_id, added_id))
+
+
+@require_POST
+def cut_apply(request, game_id):
+    """고친 컷을 숏폼에 반영: context · shorts 를 다시 돌린다 (9번, api 가 수정본을 analyzer 에 같이 넘긴다)."""
+    return _cut_json(lambda: api.analyze_game(game_id, ["context", "shorts"]))
+
+
+def _cut_source(data):
+    """analyzer.json → 컷 탭 재료 {segments, transitions}. 전환은 header.transitions.
+    장면은 전환마다 붙은 원래 앞뒤 구간(before·after, segments 단계, 사람이 고친 컷이 반영되기 전)으로 만든다.
+    analyzer.json 의 컷은 사람이 컷을 합치거나 더한 뒤라 전환과 맞지 않을 수 있다 (코드 리뷰 12-01).
+    before·after 가 없는 옛 analyzer.json 만 컷으로 만들고 시각으로 붙인다."""
+    transitions = (data.get("header") or {}).get("transitions") or []
+    if any(tr.get("before") or tr.get("after") for tr in transitions):
+        by_start = {}
+        for tr in transitions:
+            for side, key in (("before", "transition_out"), ("after", "transition_in")):
+                s = tr.get(side)
+                if s:
+                    row = by_start.setdefault(s["start_sec"], {k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end")})
+                    row[key] = tr["id"]
+        return {"segments": [by_start[k] for k in sorted(by_start)], "transitions": transitions}
+    rows = []
+    for node in data.get("segments") or []:
+        for c in (node.get("children") or []) if node.get("type") == "phase" else [node]:
+            f = c["fields"]
+            gt = f.get("game_time") or [None]
+            rows.append({"start_sec": f["from_sec"], "end_sec": f["to_sec"], "kind": f.get("kind"),
+                         "game_start": gt[0], "game_end": gt[-1]})
+    for tr in transitions:
+        before = [r for r in rows if r["start_sec"] < tr["start_sec"]]
+        after = [r for r in rows if r["start_sec"] >= tr["start_sec"]]
+        if before:
+            before[-1].setdefault("transition_out", tr["id"])
+        if after:
+            after[0].setdefault("transition_in", tr["id"])
+    return {"segments": rows, "transitions": transitions}
+
+
+def _cuts_context(game, seg, cut_reviews=None):
+    """컷 탭. 타임라인·재생·선택한 전환의 검수·수정은 web/cuts.js 가 한다 (전환 목록은 12-01 뺌: 타임라인으로 본다)."""
+    verdicts = {r["transition_id"]: r["verdict"] for r in (cut_reviews or {}).get("reviews", [])}
+    fixes = {r["transition_id"]: r.get("fix") for r in (cut_reviews or {}).get("reviews", []) if r.get("fix")}
+    added = (cut_reviews or {}).get("added") or []
+    segments = seg.get("segments") or []
+    transitions = seg.get("transitions") or []
+    lo, hi = (segments[0]["start_sec"], segments[-1]["end_sec"]) if segments else (None, None)
+    kinds = {}
+    for s in segments:
+        k = s.get("kind") or "unknown"
+        kinds[k] = kinds.get(k, 0) + 1
+    # 스크립트에는 타임라인에 필요한 것만
+    data = {"video_url": game.get("video_url"), "range": [lo, hi] if segments and hi > lo else None,
+            "labels": CUT_KIND_LABELS,
+            "segments": [{k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end")} for s in segments],
+            "transitions": [{**{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind")},
+                             "verdict": verdicts.get(tr["id"]), "fix": fixes.get(tr["id"])} for tr in transitions],
+            "added": [{k: a.get(k) for k in ("id", "start_sec", "end_sec", "kind")} for a in added],
+            "review_url": f"/videos/{game['id']}/cuts/0/review/",  # 0 자리에 전환 id
+            "add_url": f"/videos/{game['id']}/cuts/add/",
+            "added_remove_url": f"/videos/{game['id']}/cuts/added/0/remove/",  # 0 자리에 추가한 전환 id
+            "apply_url": f"/videos/{game['id']}/cuts/apply/",
+            "game_url": f"/videos/{game['id']}/"}
+    tkinds = {}
+    for tr in transitions:
+        tkinds[tr["kind"]] = tkinds.get(tr["kind"], 0) + 1
+    summary = (cut_reviews or {}).get("summary") or {"total": len(transitions), "pass": 0, "fail": 0,
+                                                      "unchecked": len(transitions), "fixed": 0, "added": 0}
+    return {"cuts": data, "cut_count": len(transitions), "segment_count": len(segments),
+            "cut_kinds": [(k, CUT_KIND_LABELS.get(k, "모름"), n) for k, n in kinds.items()],
+            "transition_kinds": [(k, TRANSITION_LABELS.get(k, k), n) for k, n in tkinds.items()],
+            "cut_summary": summary}

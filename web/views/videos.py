@@ -1,0 +1,310 @@
+"""영상 목록 · 올리기 · 상세(탭 나누기) · 분석 실행, 시작 화면(/)·타이틀 화면(/intro/)."""
+import json
+
+from django.shortcuts import redirect, render
+from django.utils.http import urlencode
+from django.views.decorators.http import require_POST
+
+from .. import api_client as api
+from ..api_client import ApiError
+from .common import _error, GAME_STATUS_LABELS, ROLE_LABELS, GAME_TABS, stage_label, stage_note, LINE_FILTERS, GENRES, _genre, _genre_defs, GENRE_FORMS, DEFAULT_UPLOAD_GENRE
+from .lines import _diff, _filter_lines
+from .cuts import _cut_source, _cuts_context
+from .shorts import _shorts_context, _short_segments, _make_context
+from .characters import _characters_context
+
+
+def game_new(request):
+    """영상 올리기. 장르마다 탭(?genre=)이 따로 있고, 탭마다 받는 정보(GENRE_FORMS)와 분석 단계(api 장르 정의)가 다르다.
+    폼에는 고른 탭의 칸만 있어서 다른 장르 정보가 같이 가지 않는다."""
+    try:
+        genre_defs = _genre_defs()
+    except ApiError as e:
+        return _error(request, e)
+    genre = request.POST.get("genre") or request.GET.get("genre") or DEFAULT_UPLOAD_GENRE
+    if genre not in genre_defs:
+        genre = DEFAULT_UPLOAD_GENRE if DEFAULT_UPLOAD_GENRE in genre_defs else next(iter(genre_defs))
+    spec = GENRE_FORMS.get(genre, {"fields": [], "note": ""})
+    error = None
+    if request.method == "POST":
+        f = request.POST
+        body = {"video": f.get("video"), "title": f.get("title"), "language": "ko",  # 지금은 한국어 영상만
+                "genre": genre, "stages": f.getlist("stages") or None}
+        body.update({x["name"]: (f.get(x["name"]) or "").strip() or None for x in spec["fields"]})
+        try:
+            game = api.create_game(body)
+            return redirect("game", game_id=game["id"])
+        except ApiError as e:
+            error = e.message
+    try:
+        sources = api.list_sources()
+    except ApiError as e:
+        return _error(request, e)
+    form = request.POST if request.method == "POST" else {}
+    fields = [{**x, "value": form.get(x["name"], "")} for x in spec["fields"]]
+    return render(request, "web/game_new.html", {"sources": sources, "error": error, "genres": list(genre_defs.values()),
+                                                 "genre": genre_defs[genre], "fields": fields, "note": spec["note"],
+                                                 "form": form or None})
+
+
+@require_POST
+def game_action(request, game_id):
+    """분석 실행 / 중지 / 숏폼 만들기 → 영상 상세로 돌아간다."""
+    action = request.POST.get("action")
+    try:
+        if action == "analyze":
+            api.analyze_game(game_id, request.POST.getlist("stages"))
+        elif action == "cancel":
+            api.cancel_game(game_id)
+        elif action == "short":
+            segments, ids = _short_segments(request.POST)
+            if not segments:
+                raise ApiError("숏폼에 넣을 장면을 하나 이상 고르세요", 400)
+            api.create_short(game_id, segments, request.POST.get("title", "").strip(), ids)
+            return redirect(f"/videos/{game_id}/?tab=make")
+    except ApiError as e:
+        tab = {"tab": "make"} if action == "short" else {}
+        return redirect(f"/videos/{game_id}/?" + urlencode({**tab, "msg": e.message}))
+    return redirect("game", game_id=game_id)
+def games(request):
+    try:
+        items = api.list_games()
+    except ApiError as e:
+        return _error(request, e)
+    for g in items:
+        _genre(g)
+    pick = request.GET.get("genre", "")
+    chips = [("", "전체", len(items))] + [(k, label, n) for k, label, _ in GENRES
+                                          if (n := sum(1 for g in items if g["genre"] == k))]
+    if pick:
+        items = [g for g in items if g["genre"] == pick]
+    try:
+        runnable = {k: d["runnable"] for k, d in _genre_defs().items()}
+    except ApiError:
+        runnable = {}
+    for g in items:
+        g["status_label"] = GAME_STATUS_LABELS.get(g["analyze_status"], g["analyze_status"])
+        _card(g, runnable.get(g["genre"]))
+    any_running = any(g["analyze_status"] == "running" for g in items)
+    return render(request, "web/games.html", {"games": items, "any_running": any_running,
+                                              "chips": chips if len(chips) > 2 else [], "pick": pick})
+
+
+def _card(g, runnable=None):
+    """영상 카드에 쓸 진행 상황: 썸네일 주소, 단계, 경기 정보, 검수 수, 만든 숏폼 수, 다음에 할 일.
+
+    목록 엔드포인트(GET /games)에는 이 값이 없어서 영상마다 상세·대사·숏폼을 따로 부른다 (영상 수가 적을 때만 괜찮음).
+    """
+    try:
+        detail = api.get_game(g["id"])
+    except ApiError:
+        return
+    g["match"] = detail.get("match")
+    g["video_url"] = detail.get("video_url")
+    g["thumb_sec"] = min(120.0, (g.get("duration_sec") or 0) / 3)  # 썸네일 api 가 없어 그 시점 프레임
+    g["stages"] = [{**x, "label": stage_label(x["stage"], g.get("genre"))} for x in detail["stages"]]
+    g["stages_done"] = sum(1 for x in g["stages"] if x["status"] == "done")
+    g["stage_pct"] = round(g["stages_done"] * 100 / len(g["stages"])) if g["stages"] else 0
+    if detail.get("progress"):
+        g["progress_label"] = stage_label(detail["progress"]["current_stage"], g.get("genre")) if detail["progress"].get("current_stage") else "준비 중"
+    g["counts"] = None
+    done = {x["stage"] for x in detail["stages"] if x["status"] == "done"}
+    if "asr" in done:
+        try:
+            lines = api.get_game_lines(g["id"])
+        except ApiError:
+            lines = []
+        reviewed = sum(1 for x in lines if (x["review"] or {}).get("reviewed"))
+        g["counts"] = {"all": len(lines), "reviewed": reviewed,
+                       "edited": sum(1 for x in lines if (x["review"] or {}).get("text"))}
+    # 다음에 할 일 한 줄
+    if g["analyze_status"] == "running":
+        g["next"] = None
+    elif g["analyze_status"] == "failed":
+        g["next"] = "실패한 단계를 다시 실행하세요"
+    elif "shorts" in done or "highlights" in done:  # 장르에 있는 단계만 오므로 장르를 따로 묻지 않는다 (LoL shorts, 드라마 highlights·characters)
+        g["next"] = "추천 장면 고르기"
+    elif "characters" in done:
+        g["next"] = "등장인물 확인"
+    elif g["counts"] and g["counts"]["reviewed"] < g["counts"]["all"]:
+        g["next"] = f"대사 검수 {g['counts']['all'] - g['counts']['reviewed']}줄 남음"
+    elif runnable is not None and not (set(runnable) - done - {"header"}):  # 돌릴 수 있는 단계를 다 돌림 (header 는 경기가 있을 때만)
+        g["next"] = "검수 끝" if g["counts"] else None
+    else:
+        g["next"] = "분석 단계를 실행하세요"
+
+
+def _roster(match):
+    """경기 정보 → 포지션별 [역할, 블루 선수, 레드 선수] 행."""
+    if not match:
+        return []
+    rows = []
+    for role, label in ROLE_LABELS.items():
+        blue = match["blue"]["players"].get(role)
+        red = match["red"]["players"].get(role)
+        if blue or red:
+            rows.append({"role": label, "blue": blue, "red": red})
+    return rows
+def _game_tabs(game):
+    """이 영상 장르에 맞는 탭 [(탭, 이름)]."""
+    have = {s["stage"] for s in game["stages"]}
+    return [(k, label) for k, label, need in GAME_TABS
+            if need is None or (need in have if isinstance(need, str) else bool(have & set(need)))]
+
+
+def game_detail(request, game_id):
+    try:
+        game = api.get_game(game_id)
+    except ApiError as e:
+        return _error(request, e)
+    tabs = _game_tabs(game)
+    tab = request.GET.get("tab", "")
+    if tab not in dict(tabs):
+        tab = tabs[0][0]  # 장르의 첫 탭 (LoL 추천 장면, 드라마 등장인물)
+    current = (game.get("progress") or {}).get("current_stage")  # api 단계 상태는 done·pending 뿐, 도는 단계는 progress 에
+    for s in game["stages"]:
+        s["label"] = stage_label(s["stage"], game.get("genre"))
+        s["note"] = stage_note(s["stage"], game.get("genre"))
+        if game["analyze_status"] == "running" and s["stage"] == current and s["status"] != "done":
+            s["status"] = "running"
+    _genre(game)
+    try:
+        genre_def = _genre_defs().get(game["genre"])
+    except ApiError:
+        genre_def = None  # 장르 정의를 못 받으면 다시 실행 칸만 숨긴다
+    ctx = {"game": game, "tab": tab, "tabs": tabs, "roster": _roster(game["match"]),
+           "status_label": GAME_STATUS_LABELS.get(game["analyze_status"], game["analyze_status"]),
+           "running": game["analyze_status"] == "running", "msg": request.GET.get("msg"),
+           "run_stages": genre_def["run_stages"] if genre_def else [], "stages_done": sum(1 for s in game["stages"] if s["status"] == "done"),
+           "current_no": next((i for i, s in enumerate(game["stages"], 1) if s["status"] == "running"), None),
+           "done_stages": {s["stage"] for s in game["stages"] if s["status"] == "done"}}
+    if game["progress"]:
+        game["progress"]["label"] = stage_label(game["progress"]["current_stage"], game["genre"]) if game["progress"]["current_stage"] else "준비 중"
+    try:
+        if tab == "lines":
+            only = request.GET.get("only", "")
+            if only not in dict(LINE_FILTERS):
+                only = ""
+            all_lines = api.get_game_lines(game_id)
+            counts = {"all": len(all_lines),
+                      "reviewed": sum(1 for x in all_lines if (x["review"] or {}).get("reviewed")),
+                      "edited": sum(1 for x in all_lines if (x["review"] or {}).get("text"))}
+            lines = _filter_lines(all_lines, only)
+            for line in lines:
+                review = line["review"] or {}
+                line["reviewed"] = bool(review.get("reviewed"))
+                line["fixed"] = review.get("text")
+                if line["fixed"]:
+                    line["asr_html"], line["fixed_html"] = _diff(line["text"], line["fixed"])
+            ctx.update(lines=lines, only=only, counts=counts, line_filters=LINE_FILTERS)
+        elif tab == "cuts":
+            ctx.update(_cuts_context(game, _cut_source(api.get_game_analysis(game_id)), api.get_cut_reviews(game_id)))
+        elif tab == "shorts":
+            ctx.update(_shorts_context(game_id, game, request.GET))
+        elif tab == "make":
+            ctx.update(_make_context(game_id, game, request.GET))
+        elif tab == "characters":
+            ctx.update(_characters_context(game_id))
+        else:
+            ctx.update(raw=json.dumps(api.get_game_analysis(game_id), ensure_ascii=False, indent=1))
+    except ApiError as e:
+        ctx["tab_error"], ctx["tab_empty"] = e.message, e.status == 404  # 404 = 아직 그 단계 결과가 없음
+    return render(request, "web/game.html", ctx)
+# 타이틀 화면용: 경기 + 이벤트 + 추천 장면 (예전 팬 화면에서 옮겨 옴)
+TEAM_COLORS = {"HLE": "#F37321", "GEN": "#C9A100", "T1": "#E2012D", "KT": "#E73223", "DK": "#1EC8B4"}
+
+
+def _side(match, side):
+    t = match[side]
+    return {"side": side, "team": t["team"], "won": match.get("winner") == side,
+            "color": TEAM_COLORS.get(t["team"], "#9CA3AF")}
+
+
+def _players(match):
+    """slot(blue_jungle) → {slot, name, champion, team, side, role}"""
+    out = {}
+    for side in ("blue", "red"):
+        for role, p in match[side]["players"].items():
+            slot = f"{side}_{role}"
+            out[slot] = {"slot": slot, "name": p["name"], "champion": p.get("champion_ko") or p["champion"],
+                         "team": match[side]["team"], "side": side, "role": ROLE_LABELS.get(role, role)}
+    return out
+
+
+def _intro_game(game_id):
+    """경기 + 이벤트 + 추천 장면. 화면마다 같은 모양으로 쓴다."""
+    game = api.get_game(game_id)
+    match = game.get("match")
+    if not match:
+        raise ApiError("경기 정보가 아직 없어요", 404)
+    body = api.get_game_events(game_id)
+    events = body["events"]
+    kills = [e for e in events if e["type"] == "kill"]
+    score = (kills[-1].get("score") if kills else None) or {"blue": 0, "red": 0}
+    # 이긴 팀을 위에
+    order = ["red", "blue"] if match.get("winner") == "red" else ["blue", "red"]
+    teams = [{**_side(match, s), "kills": score.get(s, 0)} for s in order]
+    scenes = sorted(body.get("scenes") or [], key=lambda s: s.get("rank") or 99)
+    for s in scenes:
+        clip = s.get("clip") or {"start_sec": s["start_sec"], "end_sec": s["end_sec"]}
+        s["clip"] = clip
+        s["length"] = clip["end_sec"] - clip["start_sec"]
+        s["thumb_sec"] = round((clip["start_sec"] + clip["end_sec"]) / 2, 1)
+        s["game_time"] = next((e["game_time"] for e in s.get("events") or [] if e.get("game_time")), None)
+    final = "final" in (match.get("name") or "").lower()
+    label = f"{match.get('tournament') or ''}{' 결승' if final else ''} · {match.get('game') or 1}세트".strip(" ·")
+    date = (match.get("date") or "")[:10].split("-")
+    date_label = f"{int(date[1])}월 {int(date[2])}일" if len(date) == 3 else ""
+    return {"game": game, "match": match, "label": label, "date_label": date_label, "teams": teams, "events": events, "kills": kills,
+            "scenes": scenes, "players": _players(match), "video_url": game.get("video_url")}
+
+
+def _latest_game_id():
+    """분석이 끝나고 경기 정보가 있는 가장 최근 세트"""
+    for g in sorted(api.list_games(), key=lambda g: g["id"], reverse=True):
+        if g["analyze_status"] == "done":
+            try:
+                if api.get_game(g["id"]).get("match"):
+                    return g["id"]
+            except ApiError:
+                continue
+    return None
+
+
+def landing(request):
+    """메인(시작) 화면: 어두운 전면 배경에 올린 영상들의 프레임을 모자이크로 깔고 가운데 큰 문구 + 시작 버튼.
+    아래에 최근 영상 한 줄, 장르 소개. api 가 안 되면 배경 없이 글만."""
+    tiles, recent = [], []
+    try:
+        games = sorted(api.list_games(), key=lambda g: g["id"], reverse=True)[:8]
+        for g in games:
+            _genre(g)
+            try:
+                g["video_url"] = api.get_game(g["id"]).get("video_url")
+            except ApiError:
+                g["video_url"] = None
+            if not g["video_url"]:
+                continue
+            d = g.get("duration_sec") or 600
+            g["thumb_sec"] = min(120.0, d / 3)
+            recent.append(g)
+            tiles += [{"src": g["video_url"], "t": round(d * k / 9, 1)} for k in range(1, 9)]
+    except ApiError:
+        pass
+    # 모자이크는 18칸: 영상이 적으면 돌려 쓴다
+    tiles = [tiles[i % len(tiles)] for i in range(18)] if tiles else []
+    return render(request, "web/landing.html", {"tiles": tiles, "recent": recent, "genres": GENRES})
+
+
+def intro(request):
+    """타이틀 화면: 서비스 이름·한 줄 소개 + 가장 최근에 분석을 마친 영상의 추천 장면 1~3위 (14번).
+    분석된 영상이 없거나 api 가 안 되면 그림 없이 글만 보인다."""
+    hero = None
+    try:
+        gid = _latest_game_id()
+        if gid:
+            hero = _intro_game(gid)
+            hero["top"] = hero["scenes"][:3]
+    except ApiError:
+        hero = None
+    return render(request, "web/intro.html", {"hero": hero})

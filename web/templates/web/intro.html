@@ -14,7 +14,7 @@
     <hr class="intro-rule">
     <p class="intro-sub">LoL 중계 영상 한 편을 올리면<br>하이라이트가 됩니다</p>
     <ol class="intro-flow">
-      <li><b>영상 올리기</b><span>중계 녹화본 한 세트</span></li>
+      <li><b>영상 올리기</b><span>LoL 중계 · 드라마 영상 하나</span></li>
       <li><b>장면 읽기</b><span>장면 전환 · 받아쓰기 · 킬 이벤트</span></li>
       <li><b>장면 고르기</b><span>LLM 이 순위와 이유를 붙여 추천</span></li>
       <li><b>이어 붙이기</b><span>고른 장면을 시간순으로</span></li>
@@ -26,7 +26,7 @@
   </section>
 
   {% if hero %}
-  <figure class="intro-shot" aria-label="최근 분석한 세트의 추천 장면">
+  <figure class="intro-shot" aria-label="최근 분석한 영상의 추천 장면">
     {% with s=hero.top.0 %}
     <div class="intro-player">
       {% if hero.video_url %}{% include "web/_thumb.html" with src=hero.video_url t=s.thumb_sec %}{% endif %}

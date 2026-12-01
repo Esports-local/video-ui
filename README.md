@@ -12,8 +12,7 @@ LoL 중계 분석 → 숏폼 프로젝트의 **화면 (Django 템플릿)**. 자�
 | **video-ui** (여기) | 화면 (Django 템플릿, DB 없음) | :8000 |
 
 ## 기준 문서
-- 전체 계획·결정: [video-analyzer/docs/PLAN.md](https://github.com/Esports-local/video-analyzer/blob/main/docs/PLAN.md)
-- 부르는 api 스펙: 구글 스펙 시트 `spec_sheet_lol` (링크는 PLAN.md 6장). 스펙에 없는 호출이 필요하면 먼저 확인
+- 부르는 api 스펙: 구글 스펙 시트 `spec_sheet_lol` ([링크](https://docs.google.com/spreadsheets/d/1ktzJNw1eFwdPfRUiwNkzmhVgz8ZyxqiYMk721m9E6C8)). 스펙에 없는 호출이 필요하면 먼저 확인
 - 화면별 상세 동작·작업 규칙: [`CLAUDE.md`](CLAUDE.md)
 
 ## 화면

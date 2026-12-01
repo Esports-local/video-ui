@@ -1,12 +1,10 @@
 // 컷 탭: segments 단계의 장면 전환을 원본 영상으로 확인한다 (templates/web/_cuts.html).
 //
-// 구성은 sevenmin_review 스튜디오를 따랐다 — 플레이어 + 시간축 타임라인(장면 종류 색, 전환 표시, 재생 위치) +
-// 전환마다 앞뒤 프레임. 이동은 자동 재생하지 않고 재생은 스페이스로, 배속은 s.
-// 전환 목록은 템플릿이 그린다. 이 스크립트는 타임라인·재생·키·프레임 뜨기와 검수·수정 저장을 한다.
+// 구성: 플레이어 + 시간축 타임라인(장면 종류 색, 전환 표시, 재생 위치) + 선택한 전환 하나의 검수·수정 칸.
+// 전환 목록·앞뒤 프레임 줄은 12-01 뺐다 (전환은 타임라인과 영상으로 본다). 이동은 자동 재생하지 않고 재생은 스페이스로, 배속은 s.
+// 거르기(미검수·불통·고친 것)는 ←/→ 로 옮겨 갈 전환을 고르고, 안 맞는 전환은 타임라인에서 흐리게 한다.
 // 수정(fix)은 통과·불통과 따로 저장된다: 재생 위치로 옮기기(m), 종류(k), 전환 아님(x), 재생 위치에 추가(a).
 // 고친 컷은 "숏폼에 반영"(context · shorts 다시 실행)을 눌러야 숏폼 후보에 들어간다.
-// 프레임은 서버가 아니라 브라우저가 뜬다: 숨은 video 를 전환 앞뒤로 옮겨 canvas 에 그린다
-// (analyzer 가 ui 출처에 Access-Control-Allow-Origin 을 붙여서 canvas 가 오염되지 않는다).
 (() => {
   "use strict";
   const data = JSON.parse(document.getElementById("cuts-data").textContent);
@@ -24,8 +22,9 @@
   const [R0, R1] = data.range;
   const labels = data.labels || {};
   const player = document.getElementById("cut-player");
-  const list = document.getElementById("cut-list");
-  const items = Array.from(list.querySelectorAll(".cut-item"));
+  const selBox = document.getElementById("cut-sel");
+  const selBody = document.getElementById("cut-sel-body");
+  const selEl = (name) => document.getElementById(`cut-sel-${name}`);
   const tl = document.getElementById("cut-tl");
   const track = document.getElementById("cut-track");
   const ruler = document.getElementById("cut-ruler");
@@ -42,6 +41,9 @@
   let sel = -1;             // 선택한 전환 번호 (trans 인덱스)
   let stopAt = null;        // 앞뒤 재생: 이 시각에 멈춘다
   let now = R0;
+  let filter = "";          // "" · unchecked · fail · fixed
+  const matches = (tr) => (filter === "unchecked" ? !tr.verdict : filter === "fail" ? tr.verdict === "fail"
+    : filter === "fixed" ? !!tr.fix : true);
 
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const mmss = (s) => {
@@ -84,7 +86,7 @@
       if (moved) html += `<div class="tl-cut tl-orig" style="left:${pct(tr.start_sec)}%" title="#${tr.id} 원래 ${mmss(tr.start_sec)}"></div>`;
       const l = pct(p.start_sec);
       const w = Math.max(0, pct(p.end_sec) - l);
-      const cls = `is-${esc(p.kind)}${tr.verdict === "fail" ? " v-fail" : ""}${tr.fix ? (tr.fix.removed ? " is-removed" : " is-fixed") : ""}`;
+      const cls = `is-${esc(p.kind)}${tr.verdict === "fail" ? " v-fail" : ""}${tr.fix ? (tr.fix.removed ? " is-removed" : " is-fixed") : ""}${matches(tr) ? "" : " is-dim"}`;
       html += `<div class="tl-cut ${cls}${i === sel ? " is-sel" : ""}" data-i="${i}" `
         + `style="left:${l}%;width:${w}%" title="#${tr.id} ${esc(p.kind)} ${mmss(p.start_sec)}${tr.fix ? " (고침)" : ""}"></div>`;
     });
@@ -148,17 +150,35 @@
     b.blur();  // 버튼에 포커스가 남으면 키 단축키가 버튼 쪽으로 간다
   }));
 
-  // ------------------------------------------------------------ 전환 목록 (템플릿이 그린 li)
-  items.forEach((li) => li.addEventListener("click", (e) => {
-    if (!e.target.closest(".vbtn, .ebtn")) select(Number(li.dataset.i));  // 검수·수정 버튼은 선택·이동 없이
-  }));
+  // ------------------------------------------------------------ 선택한 전환
+  function renderSel() {
+    selEl("empty").hidden = sel >= 0;
+    selBody.hidden = sel < 0;
+    if (sel < 0) { selEl("pos").textContent = ""; return; }
+    const tr = trans[sel];
+    const p = pos(tr);
+    const after = segAt(tr.end_sec + 0.01);
+    selEl("pos").textContent = `${sel + 1} / ${trans.length}`;
+    selEl("id").textContent = `#${tr.id}`;
+    selEl("clock").textContent = mmss(tr.start_sec);
+    const k = selEl("kind");
+    k.className = `kchip is-${p.kind}`;
+    const dur = tr.end_sec - tr.start_sec;
+    k.textContent = `${KIND_KO[tr.kind] || tr.kind}${dur > 0.05 ? ` ${dur.toFixed(1)}초` : ""}`;
+    selEl("scene").textContent = after ? `→ ${kindLabel(after.kind)}${after.game_start ? ` · 경기 ${after.game_start}` : ""}` : "";
+    const fx = selEl("fix");
+    fx.textContent = fixText(tr.fix);
+    fx.hidden = !tr.fix;
+    selBox.querySelector('[data-edit="clear"]').hidden = !tr.fix;
+    selBox.querySelectorAll(".vbtn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.verdict === tr.verdict)));
+    selBox.classList.toggle("is-pass", tr.verdict === "pass");
+    selBox.classList.toggle("is-fail", tr.verdict === "fail");
+  }
 
   function select(i, { move = true } = {}) {
     if (!trans.length) return;
     sel = clamp(i, 0, trans.length - 1);
-    items.forEach((li) => li.classList.toggle("is-sel", Number(li.dataset.i) === sel));
-    const li = items[sel];
-    if (li) li.scrollIntoView({ block: "nearest" });
+    renderSel();
     const tr = trans[sel];
     showInView(tr.start_sec);
     renderTimeline();
@@ -169,13 +189,16 @@
     }
   }
 
+  // 다음·이전 전환 (거르기에 맞는 것만). 아직 고른 전환이 없으면 지금 위치 기준
   function step(dir) {
     if (!trans.length) return;
-    if (sel >= 0) return select(sel + dir);
-    // 아직 고른 컷이 없으면 지금 위치 기준 다음·이전 컷
-    const i = dir > 0 ? trans.findIndex((tr) => tr.start_sec > now + 0.05)
-      : trans.map((tr) => tr.start_sec < now - 0.05).lastIndexOf(true);
-    select(i < 0 ? (dir > 0 ? trans.length - 1 : 0) : i);
+    const ok = trans.map((tr, i) => (matches(tr) ? i : -1)).filter((i) => i >= 0);
+    if (!ok.length) { nowLabel.textContent = "거르기에 맞는 전환이 없습니다"; return; }
+    let i;
+    if (sel >= 0) i = dir > 0 ? ok.find((x) => x > sel) : [...ok].reverse().find((x) => x < sel);
+    else i = dir > 0 ? ok.find((x) => trans[x].start_sec > now + 0.05) : [...ok].reverse().find((x) => trans[x].start_sec < now - 0.05);
+    if (i === undefined) { nowLabel.textContent = dir > 0 ? "마지막 전환입니다" : "첫 전환입니다"; return; }
+    select(i);
   }
 
   // ------------------------------------------------------------ 재생
@@ -270,7 +293,6 @@
   const summaryEl = document.getElementById("cut-review-summary");
   const addedList = document.getElementById("cut-added-list");
   const applyBtn = document.getElementById("cut-apply");
-  let filter = "";
 
   async function post(url, fields) {
     const r = await fetch(url, { method: "POST", body: new URLSearchParams(fields),
@@ -286,34 +308,14 @@
       + `<span class="v-fail">불통 ${s.fail}</span> · <span class="gold">고침 ${s.fixed || 0} · 추가 ${s.added || 0}</span>`;
   }
 
-  function applyFilter() {
-    items.forEach((li) => {
-      const v = li.dataset.verdict || "";
-      li.hidden = filter === "unchecked" ? v !== "" : filter === "fail" ? v !== "fail"
-        : filter === "fixed" ? !li.dataset.fixed : false;
-    });
-  }
-
   function fixText(fix) {
     if (!fix) return "";
     return fix.removed ? "전환 아님" : `→ ${mmss(fix.start_sec)} ${KIND_KO[fix.kind] || fix.kind}`;
   }
 
   function paint(i) {
-    const tr = trans[i];
-    const li = items[i];
-    li.dataset.verdict = tr.verdict || "";
-    li.dataset.fixed = tr.fix ? "1" : "";
-    li.classList.toggle("is-pass", tr.verdict === "pass");
-    li.classList.toggle("is-fail", tr.verdict === "fail");
-    li.classList.toggle("is-fixed", !!tr.fix);
-    li.querySelectorAll(".vbtn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.verdict === tr.verdict)));
-    const chip = li.querySelector(".cut-fix");
-    chip.textContent = fixText(tr.fix);
-    chip.hidden = !tr.fix;
-    li.querySelector('[data-edit="clear"]').hidden = !tr.fix;
+    if (i === sel) renderSel();
     renderTimeline();
-    applyFilter();
   }
 
   // 전환 하나 저장: fields 는 {verdict} · {fix} 중 보낼 것만. 먼저 그리고, 실패하면 되돌린다
@@ -344,7 +346,7 @@
   function judgeSel(verdict) {
     if (sel < 0) return;
     judge(sel, verdict);
-    if (verdict && sel < trans.length - 1) select(sel + 1);
+    if (verdict) step(1);
   }
 
   function edit(i, what) {
@@ -417,14 +419,12 @@
     }
   });
 
-  list.addEventListener("click", (e) => {
+  selBox.addEventListener("click", (e) => {
     const b = e.target.closest(".vbtn");
     const eb = e.target.closest(".ebtn");
-    if (!b && !eb) return;
-    e.stopPropagation();
-    const i = Number(e.target.closest(".cut-item").dataset.i);
-    if (b) judge(i, b.getAttribute("aria-pressed") === "true" ? null : b.dataset.verdict);  // 같은 버튼을 다시 누르면 지움
-    else edit(i, eb.dataset.edit);
+    if ((!b && !eb) || sel < 0) return;
+    if (b) judge(sel, b.getAttribute("aria-pressed") === "true" ? null : b.dataset.verdict);  // 같은 버튼을 다시 누르면 지움
+    else edit(sel, eb.dataset.edit);
     (b || eb).blur();
   });
   document.getElementById("cut-filter").addEventListener("click", (e) => {
@@ -432,89 +432,10 @@
     if (!b) return;
     filter = b.dataset.filter;
     document.querySelectorAll("#cut-filter button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    applyFilter();
+    renderTimeline();
     b.blur();
   });
   renderAdded();
-
-  // ------------------------------------------------------------ 전환 앞뒤 프레임
-  if (!player) {
-    renderTimeline();
-    update();
-    return;
-  }
-  const grab = document.createElement("video");
-  const canvas = document.createElement("canvas");
-  canvas.width = 320;
-  canvas.height = 180;
-  const queue = [];
-  let busy = false;
-  let broken = false;       // 영상을 못 읽으면 남은 프레임은 기다리지 않고 바로 실패로
-  grab.crossOrigin = "anonymous";
-  grab.muted = true;
-  grab.preload = "metadata";
-  grab.addEventListener("error", () => { broken = true; });
-  grab.src = data.video_url;
-
-  function capture(t) {
-    return new Promise((resolve, reject) => {
-      if (broken || grab.error) return reject(new Error("video error"));
-      const timer = setTimeout(() => done(new Error("timeout")), 10000);
-      const go = () => { grab.currentTime = t; };
-      const onSeeked = () => {
-        try {
-          canvas.getContext("2d").drawImage(grab, 0, 0, canvas.width, canvas.height);
-          done(null, canvas.toDataURL("image/jpeg", 0.75));
-        } catch (err) {
-          done(err);
-        }
-      };
-      const onError = () => done(new Error("video error"));
-      function done(err, url) {
-        clearTimeout(timer);
-        grab.removeEventListener("seeked", onSeeked);
-        grab.removeEventListener("error", onError);
-        grab.removeEventListener("loadedmetadata", go);
-        if (err) reject(err); else resolve(url);
-      }
-      grab.addEventListener("seeked", onSeeked);
-      grab.addEventListener("error", onError);
-      if (grab.readyState >= 1) go(); else grab.addEventListener("loadedmetadata", go, { once: true });
-    });
-  }
-
-  function fail(img) {
-    img.dataset.state = "fail";
-    img.alt = "프레임을 뜨지 못했습니다";
-  }
-
-  async function pump() {
-    if (busy) return;
-    busy = true;
-    while (queue.length) {
-      const img = queue.shift();
-      if (broken) { fail(img); continue; }
-      try {
-        img.src = await capture(Number(img.dataset.t));
-        img.dataset.state = "done";
-      } catch (err) {
-        fail(img);
-      }
-    }
-    busy = false;
-  }
-
-  const observer = new IntersectionObserver((entries) => {
-    for (const en of entries) {
-      if (!en.isIntersecting || en.target.dataset.state) continue;
-      en.target.dataset.state = "queued";
-      observer.unobserve(en.target);
-      queue.push(en.target);
-    }
-    queue.sort((x, y) => Number(x.dataset.t) - Number(y.dataset.t));  // 앞에서부터 순서대로 옮겨 다니게
-    pump();
-  }, { rootMargin: "300px 0px" });
-  list.querySelectorAll("img[data-t]").forEach((img) => observer.observe(img));
 
   renderTimeline();
   update();

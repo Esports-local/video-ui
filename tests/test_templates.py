@@ -47,21 +47,21 @@ class GenreStagesTest(SimpleTestCase):
     def test_new_sends_only_picked_genre_fields(self, _):
         with mock.patch("web.views.api.create_game", return_value={"id": 1}) as create:
             # 드라마 탭: 다른 장르 칸(match)을 섞어 보내도 드라마 칸만 간다
-            self.client.post("/games/new/", {"video": "a.mp4", "genre": "drama", "tmdb_query": " 작품 ", "episode": "3",
+            self.client.post("/videos/new/", {"video": "a.mp4", "genre": "drama", "tmdb_query": " 작품 ", "episode": "3",
                                              "match": "32706", "stages": ["asr"]})
             body = create.call_args.args[0]
             self.assertEqual((body["genre"], body["tmdb_query"], body["episode"], body["stages"]), ("drama", "작품", "3", ["asr"]))
             self.assertNotIn("match", body)
-            self.client.post("/games/new/", {"video": "a.mp4", "genre": "lol", "match": "32706", "set": "", "tmdb_query": "x"})
+            self.client.post("/videos/new/", {"video": "a.mp4", "genre": "lol", "match": "32706", "set": "", "tmdb_query": "x"})
             body = create.call_args.args[0]
             self.assertEqual((body["genre"], body["match"], body["set"], body["stages"]), ("lol", "32706", None, None))
             self.assertNotIn("tmdb_query", body)
 
     def test_new_form_tab_per_genre(self, _):
         with mock.patch("web.views.api.list_sources", return_value=[]):
-            drama = self.client.get("/games/new/")  # 기본 드라마 탭
-            lol = self.client.get("/games/new/?genre=lol")
-            bad = self.client.get("/games/new/?genre=xx")
+            drama = self.client.get("/videos/new/")  # 기본 드라마 탭
+            lol = self.client.get("/videos/new/?genre=lol")
+            bad = self.client.get("/videos/new/?genre=xx")
         self.assertContains(drama, 'name="tmdb_query"')
         self.assertNotContains(drama, 'name="match"')
         self.assertContains(drama, 'name="stages" value="asr" checked')
@@ -80,7 +80,7 @@ class GenreStagesTest(SimpleTestCase):
                            {"stage": "asr", "status": "pending", "elapsed_sec": None}]}
         with mock.patch("web.views.api.get_game", return_value=game), \
              mock.patch("web.views.api.get_game_analysis", side_effect=ApiError("없음", 404)):
-            r = self.client.get("/games/1/")
+            r = self.client.get("/videos/1/")
         self.assertEqual(r.context["current_no"], 2)
         self.assertContains(r, "진행 중")
 
@@ -106,7 +106,7 @@ class GenreTabsTest(SimpleTestCase):
     def test_drama_tabs_and_characters_inside(self, _):
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.get_game_characters", return_value=FACES):
-            r = self.client.get("/games/2/")
+            r = self.client.get("/videos/2/")
         self.assertEqual([k for k, _ in r.context["tabs"]], ["characters", "lines", "json"])
         self.assertEqual(r.context["tab"], "characters")  # 첫 탭
         self.assertContains(r, "주인공")
@@ -119,15 +119,15 @@ class GenreTabsTest(SimpleTestCase):
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.get_game_characters", side_effect=ApiError("없음", 404)), \
              mock.patch("web.views.api.get_game_analysis", return_value={"schema_version": "3.1.0"}):
-            r = self.client.get("/games/2/?tab=cuts")
+            r = self.client.get("/videos/2/?tab=cuts")
             self.assertEqual(r.context["tab"], "characters")
             self.assertContains(r, "아직 얼굴 분석 결과가 없어요")
-            r = self.client.get("/games/2/?tab=json")
+            r = self.client.get("/videos/2/?tab=json")
         self.assertContains(r, "3.1.0")  # analyzer.json 통째로
 
     def test_old_characters_url_redirects(self, _):
-        r = self.client.get("/games/2/characters/")
-        self.assertRedirects(r, "/games/2/?tab=characters", fetch_redirect_response=False)
+        r = self.client.get("/videos/2/characters/")
+        self.assertRedirects(r, "/videos/2/?tab=characters", fetch_redirect_response=False)
 
 
 class CardNextTest(SimpleTestCase):
@@ -177,7 +177,7 @@ class DramaHighlightsTabTest(SimpleTestCase):
                                                          {"id": "char-3", "actor": "진선규", "role": "강지훈"}]}]}
         with mock.patch("web.views.api.get_game", return_value=game), \
              mock.patch("web.views.api.get_game_events", return_value=body):
-            r = self.client.get("/games/2/?tab=shorts")
+            r = self.client.get("/videos/2/?tab=shorts")
         self.assertEqual([k for k, _ in r.context["tabs"]], ["shorts", "make", "characters", "lines", "json"])
         self.assertEqual(r.context["scenes"][0]["meta"], "이가경 · 김태웅 외 1명")
         self.assertContains(r, "가경의 거짓말")
@@ -187,7 +187,7 @@ class DramaHighlightsTabTest(SimpleTestCase):
         game = {**DRAMA_GAME, "stages": DRAMA_GAME["stages"] + [{"stage": "highlights", "status": "pending", "elapsed_sec": None}]}
         with mock.patch("web.views.api.get_game", return_value=game), \
              mock.patch("web.views.api.get_game_events", side_effect=ApiError("없음", 404)):
-            r = self.client.get("/games/2/?tab=shorts")
+            r = self.client.get("/videos/2/?tab=shorts")
         self.assertContains(r, "AI 가 대사를 읽고")
 
 
@@ -212,7 +212,7 @@ class MakeShortsTabTest(SimpleTestCase):
              mock.patch("web.views.api.get_game_events", return_value=SCENES), \
              mock.patch("web.views.api.list_game_shorts", return_value=made), \
              mock.patch("web.views.api.get_short") as gs:
-            r = self.client.get("/games/2/?tab=make")
+            r = self.client.get("/videos/2/?tab=make")
         self.assertEqual(r.context["tab"], "make")
         self.assertContains(r, 'name="scene" value="10.0~40.0|"')
         self.assertNotContains(r, "대사 자막")  # 드라마도 자막 없음 (12-01 뺌)
@@ -232,12 +232,12 @@ class MakeShortsTabTest(SimpleTestCase):
 
     def test_make_action_posts_segments(self, _):
         with mock.patch("web.views.api.create_short") as cs:
-            r = self.client.post("/games/2/action/", {"action": "short", "scene": ["40.0~50.0|3,4", "10.0~20.0|"], "title": "모음"})
+            r = self.client.post("/videos/2/action/", {"action": "short", "scene": ["40.0~50.0|3,4", "10.0~20.0|"], "title": "모음"})
         self.assertEqual(r.status_code, 302)
         self.assertIn("tab=make", r["Location"])
         self.assertEqual(cs.call_args.args, (2, [{"start_sec": 40.0, "end_sec": 50.0}, {"start_sec": 10.0, "end_sec": 20.0}], "모음", [3, 4]))
         with mock.patch("web.views.api.create_short") as cs:
-            r = self.client.post("/games/2/action/", {"action": "short", "title": "x"})
+            r = self.client.post("/videos/2/action/", {"action": "short", "title": "x"})
         self.assertIn("msg=", r["Location"])
         cs.assert_not_called()
 

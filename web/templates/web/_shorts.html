@@ -1,0 +1,112 @@
+{# 영상 상세 추천 장면 ?tab=shorts 탭 (game.html 이 include) #}
+{% load fmt %}
+  {% if events is None %}
+  {% if drama %}<p class="empty">추천 장면이 아직 없어요. 위 "분석 다시 실행"에서 <b>받아쓰기</b> 뒤 <b>추천 장면</b> 단계를 실행하면 AI 가 대사를 읽고 장면을 골라요.</p>
+  {% else %}<p class="empty">경기 이벤트가 아직 없어요. 위 "분석 다시 실행"에서 <b>이벤트</b> · <b>바디</b> · <b>추천 장면</b> 단계를 실행하면 추천 장면이 나와요.</p>{% endif %}
+  {% else %}
+  <div class="split hl" id="hl">
+    <section class="split-main stack-sm">
+      <div class="player">
+        {% if preview_url %}<video id="short-player" src="{{ preview_url }}" preload="metadata" playsinline controls></video>
+        {% else %}<div class="player-empty">원본 영상 주소가 없어 재생할 수 없어요</div>{% endif %}
+        {% with s=scenes.0 %}{% if s %}<span class="player-cap" id="hl-cap">{{ s.title }} · {{ s.meta }} · {{ s.length|dur }}</span>{% endif %}{% endwith %}
+      </div>
+      {% if scenes %}
+      <div class="stack-xs">
+        <div class="tl-labels"><span>원본 0:00</span><span>하이라이트에 들어갈 구간</span><span>{{ game.duration_sec|tc }}</span></div>
+        <div class="hl-track">{% for s in scenes %}<span class="hl-mark" data-i="{{ forloop.counter0 }}" style="left: {{ s.left_pct }}%; width: {{ s.width_pct }}%"></span>{% endfor %}</div>
+      </div>
+      {% endif %}
+      {% for s in scenes %}
+      <div class="soft-box reason" data-reason="{{ forloop.counter0 }}"{% if not forloop.first %} hidden{% endif %}>
+        <span class="reason-h">이 장면을 고른 이유</span>
+        <p>{{ s.reason|default:"(이유 없음)" }}</p>
+        {% for w in s.warnings %}<p class="side-red small">{{ w }}</p>{% endfor %}
+        {% if s.characters %}<p class="small">나온 인물: {% for c in s.characters %}<span class="pill">{{ c.role|default:c.actor }}{% if c.role %} ({{ c.actor }}){% endif %}</span> {% endfor %}</p>{% endif %}
+        <ul class="scene-events">{% for e in s.events %}<li><span class="mono">{{ e.game_time|default:"-" }}</span> <b class="side-{{ e.team }}">{{ e.label }}</b> {{ e.who }}{% for t in e.tag_labels %} <span class="pill">{{ t }}</span>{% endfor %}</li>{% endfor %}</ul>
+        <span class="dim small">{% if s.source == "llm" %}LLM 추천 · {% elif s.source == "llm+fixed" %}LLM 추천, 코드가 구간을 고침 · {% elif s.source %}규칙 · {% endif %}원본 {{ s.span.start_sec|tc }} ~ {{ s.span.end_sec|tc }}{% if s.clip %} (장면 전체 {{ s.start_sec|tc }} ~ {{ s.end_sec|tc }}){% endif %}</span>
+      </div>
+      {% endfor %}
+    </section>
+    <aside class="split-side stack-sm">
+      <div class="stack-xs">
+        <span class="field-label">하이라이트 길이</span>
+        <div class="chips" id="hl-len">{% for sec, label in lengths %}<button type="button" class="chip" data-sec="{{ sec }}" aria-pressed="{% if sec == 180 %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}</div>
+      </div>
+      <p class="dim small hl-note">AI 추천 순 · 장면을 누르면 그 구간만 재생해요</p>
+      {% if not scenes %}<p class="empty">추천 장면이 없어요. "추천 장면" 단계를 실행했는지 확인하세요.</p>{% endif %}
+      <ol class="pick-list">
+        {% for s in scenes %}
+        <li class="pick-row{% if forloop.first %} is-sel{% endif %}" data-i="{{ forloop.counter0 }}" data-a="{{ s.span.start_sec }}" data-b="{{ s.span.end_sec }}" data-cap="{{ s.title }} · {{ s.meta }} · {{ s.length|dur }}">
+          <input type="checkbox" class="pick-box" name="scene" value="{{ s.span.start_sec }}~{{ s.span.end_sec }}|{{ s.event_ids }}" checked aria-label="{{ s.title }} 넣기">
+          <button type="button" class="pick-main">
+            <span class="pick-thumb">{% if preview_url %}{% include "web/_thumb.html" with src=preview_url t=s.thumb_sec %}{% endif %}<em class="mono">{{ s.length|dur }}</em></span>
+            <span class="pick-text"><span class="dim small">#{{ s.rank|default:forloop.counter }} · {{ s.meta }}</span><b>{{ s.title }}</b></span>
+          </button>
+        </li>
+        {% endfor %}
+      </ol>
+      {% if scenes %}
+      <div class="sum-box stack-xs">
+        <div class="row-between"><span>고른 장면 <b id="hl-count">{{ scenes|length }}개</b></span><b class="mono" id="hl-total"></b></div>
+        <span class="dim small" id="hl-fit"></span>
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+
+
+  <script>
+  (() => {
+    const player = document.getElementById("short-player");
+    const mmss = s => { const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+    let stopAt = null;
+    const play = (a, b) => { if (!player) return; stopAt = b; player.currentTime = a; player.play(); };
+    if (player) player.addEventListener("timeupdate", () => {
+      if (stopAt !== null && player.currentTime >= stopAt) { player.pause(); stopAt = null; }
+    });
+    document.querySelectorAll("[data-preview]").forEach(btn => btn.addEventListener("click", () => {
+      const [a, b] = btn.dataset.preview.split("~").map(Number);
+      play(a, b);
+      if (player) player.scrollIntoView({block: "nearest", behavior: "smooth"});
+    }));
+    // 하이라이트: 체크한 장면 합계와 고른 길이 비교, 장면을 누르면 그 구간 재생 + 고른 이유
+    const root = document.getElementById("hl");
+    if (!root) return;
+    const rows = [...root.querySelectorAll(".pick-row")];
+    const cap = document.getElementById("hl-cap");
+    let target = 180;
+    const update = () => {
+      let n = 0, sum = 0;
+      rows.forEach(r => {
+        const on = r.querySelector(".pick-box").checked;
+        r.classList.toggle("is-off", !on);
+        const mark = root.querySelector(`.hl-mark[data-i="${r.dataset.i}"]`);
+        if (mark) mark.hidden = !on;
+        if (on) { n++; sum += r.dataset.b - r.dataset.a; }
+      });
+      const diff = sum - target;
+      const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+      set("hl-count", `${n}개`);
+      set("hl-total", mmss(sum));
+      set("hl-fit", Math.abs(diff) < 15 ? "고른 길이에 맞아요"
+        : diff > 0 ? `${mmss(diff)} 길어요 · 순위가 낮은 장면부터 빼 보세요` : `${mmss(-diff)} 짧아요 · 추천 장면을 더 넣어 보세요`);
+    };
+    rows.forEach(r => {
+      r.querySelector(".pick-box").addEventListener("change", update);
+      r.querySelector(".pick-main").addEventListener("click", () => {
+        rows.forEach(x => x.classList.toggle("is-sel", x === r));
+        root.querySelectorAll("[data-reason]").forEach(x => { x.hidden = x.dataset.reason !== r.dataset.i; });
+        if (cap) cap.textContent = r.dataset.cap;
+        play(+r.dataset.a, +r.dataset.b);
+      });
+    });
+    root.querySelectorAll("#hl-len .chip").forEach(chip => chip.addEventListener("click", () => {
+      target = +chip.dataset.sec;
+      root.querySelectorAll("#hl-len .chip").forEach(x => x.setAttribute("aria-pressed", String(x === chip)));
+      update();
+    }));
+    update();
+  })();
+  </script>
+  {% endif %}
