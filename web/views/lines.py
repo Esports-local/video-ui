@@ -40,6 +40,7 @@ def line_review(request, game_id, line_id):
     """대사 검수 저장 → 같은 대사 위치로 돌아간다.
 
     action: mark(검수 O/X 바꾸기) · save(고친 문장 저장, check 가 있으면 O 도) · revert(ASR 원문으로 되돌리기)
+            · speaker(드라마 말한 사람 정하기, 빈 값이면 지움. 목소리 묶음 칸에서 정하면 back=voice 로 그 칸으로 돌아감)
     """
     f = request.POST
     action = f.get("action")
@@ -50,8 +51,11 @@ def line_review(request, game_id, line_id):
             api.review_line(game_id, line_id, text=f.get("text", ""), reviewed=True if f.get("check") else None)
         elif action == "revert":
             api.review_line(game_id, line_id, text=f.get("asr_text", ""))
+        elif action == "speaker":
+            api.review_line(game_id, line_id, speaker=f.get("speaker", ""))
         msg = None
     except ApiError as e:
         msg = e.message
     query = {"tab": "lines", **({"only": f["only"]} if f.get("only") else {}), **({"msg": msg} if msg else {})}
-    return redirect(f"/videos/{game_id}/?{urlencode(query)}#line-{line_id}")
+    anchor = "voice-groups" if f.get("back") == "voice" else f"line-{line_id}"
+    return redirect(f"/videos/{game_id}/?{urlencode(query)}#{anchor}")

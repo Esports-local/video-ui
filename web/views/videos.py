@@ -135,6 +135,42 @@ def _card(g, runnable=None):
         g["next"] = "분석 단계를 실행하세요"
 
 
+SPEAKER_SOURCES = {"human": "사람", "voice": "목소리", "face": "얼굴"}
+
+
+def _voice_context(game_id, all_lines, game):
+    """드라마 대사 검수: 말한 사람 고르기 목록(출연진)과 목소리 묶음 칸.
+    묶음마다 대사 수·이름(목소리 단계가 붙인 이름 또는 모름)·긴 대사 3줄(소리 듣기). 묶음 이름은 대표 대사(가장 긴 줄)에
+    말한 사람을 정해 저장하고 "목소리 다시 정리"(9번 voice, 지문은 다시 안 뽑아 몇 초)로 묶음 전체에 퍼뜨린다."""
+    try:
+        cast = [c for c in (api.get_game_characters(game_id).get("cast") or []) if c.get("char_id")]
+    except ApiError:
+        cast = []
+    names = {c["char_id"]: (c.get("role") or c.get("actor") or "").split("/")[0].strip() for c in cast}
+    groups = {}
+    for ln in all_lines:
+        s = ln.get("screen") or {}
+        ln["speaker_label"] = names.get((s.get("speaker") or {}).get("id")) if s.get("speaker") else None
+        ln["speaker_source_label"] = SPEAKER_SOURCES.get(s.get("speaker_source") or "")
+        ln["human_speaker"] = (ln.get("review") or {}).get("speaker")
+        g = s.get("voice_group")
+        if g is None:
+            continue
+        x = groups.setdefault(g, {"id": g, "lines": [], "speaker": None})
+        x["lines"].append(ln)
+        if s.get("speaker_source") in ("voice", "human") and s.get("speaker"):
+            x["speaker"] = s["speaker"]["id"]
+    out = []
+    for g in sorted(groups.values(), key=lambda x: -len(x["lines"])):
+        g["size"] = len(g["lines"])
+        g["name"] = names.get(g["speaker"]) if g["speaker"] else None
+        g["samples"] = sorted(g["lines"], key=lambda ln: -(ln["end_sec"] - ln["start_sec"]))[:3]
+        out.append(g)
+    voice_done = any(s["stage"] == "voice" and s["status"] == "done" for s in game["stages"])
+    return {"cast_options": [(c["char_id"], f"{names[c['char_id']]} ({c.get('actor')})") for c in cast],
+            "voice_groups": out, "voice_done": voice_done, "voice_unknown": sum(1 for g in out if not g["name"])}
+
+
 def _roster(match):
     """경기 정보 → 포지션별 [역할, 블루 선수, 레드 선수] 행."""
     if not match:
@@ -198,8 +234,11 @@ def game_detail(request, game_id):
                 if line["fixed"]:
                     line["asr_html"], line["fixed_html"] = _diff(line["text"], line["fixed"])
             ctx.update(lines=lines, only=only, counts=counts, line_filters=LINE_FILTERS)
+            if game.get("genre") == "drama":
+                ctx.update(_voice_context(game_id, all_lines, game))
         elif tab == "cuts":
-            ctx.update(_cuts_context(game, _cut_source(api.get_game_analysis(game_id)), api.get_cut_reviews(game_id)))
+            reviews = api.get_cut_reviews(game_id)  # 원래 전환(transitions) + 검수
+            ctx.update(_cuts_context(game, _cut_source(api.get_game_analysis(game_id), reviews.get("transitions")), reviews))
         elif tab == "shorts":
             ctx.update(_shorts_context(game_id, game, request.GET))
         elif tab == "make":

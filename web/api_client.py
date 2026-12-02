@@ -47,9 +47,9 @@ def get_game_lines(game_id, from_sec=None, to_sec=None):
     return _http("GET", f"/games/{game_id}/lines", params=params)
 
 
-def review_line(game_id, line_id, text=None, reviewed=None):
-    """POST /games/{id}/lines/{line_id}/review — 고친 문장 / 검수 O(true)·X(false) 저장"""
-    body = {k: v for k, v in (("text", text), ("reviewed", reviewed)) if v is not None}
+def review_line(game_id, line_id, text=None, reviewed=None, speaker=None):
+    """POST /games/{id}/lines/{line_id}/review — 고친 문장 / 검수 O(true)·X(false) / 드라마 말한 사람(char id, "" 이면 지움) 저장"""
+    body = {k: v for k, v in (("text", text), ("reviewed", reviewed), ("speaker", speaker)) if v is not None}
     return _http("POST", f"/games/{game_id}/lines/{line_id}/review", json=body)
 
 
@@ -187,7 +187,7 @@ def set_eval_runner(enabled):
 
 
 def get_cut_reviews(game_id):
-    """GET /games/{id}/cuts/reviews — 장면 전환 검수·수정 {reviews: [{transition_id, verdict, fix}], added, summary} (19번)"""
+    """GET /games/{id}/cuts/reviews — 원래 장면 전환과 검수·수정 {transitions, reviews: [{transition_id, verdict, fix}], added, summary} (19번)"""
     return _http("GET", f"/games/{game_id}/cuts/reviews")
 
 

@@ -13,7 +13,7 @@ def _error(request, e):
 GAME_STATUS_LABELS = {"pending": "분석 전", "running": "분석 중", "done": "분석 완료", "failed": "실패"}
 STAGE_LABELS = {"header": "경기 정보", "preprocess": "전처리", "segments": "화면 종류", "roi_ocr": "화면 OCR",
                 "asr": "받아쓰기", "timeline": "이벤트", "context": "바디", "shorts": "추천 장면",
-                "characters": "등장인물", "subtitles": "자막 읽기", "vlm": "장면 설명", "highlights": "추천 장면"}
+                "characters": "등장인물", "subtitles": "자막 읽기", "voice": "목소리 묶기", "vlm": "장면 설명", "highlights": "추천 장면"}
 ROLE_LABELS = {"top": "탑", "jungle": "정글", "mid": "미드", "bot": "원딜", "support": "서포터"}
 # 영상 상세 탭: (탭, 이름, 있어야 하는 단계). 영상 장르의 단계 목록(api 장르 정의)에 그 단계가 있을 때만 보인다.
 # LoL: 추천 장면 · 컷 검수 · 대사 검수 · 원본 JSON, 드라마: 추천 장면 · 등장인물 · 컷 검수 · 대사 검수 · 원본 JSON
@@ -30,6 +30,7 @@ STAGE_NOTES = {"header": "op.gg 에서 경기·선수 정보를 가져와요", "
                "characters": "영상 속 얼굴을 모아 출연진과 맞춰요",
                "vlm": "AI 가 컷마다 화면을 보고 무슨 장면인지 적어요",
                "subtitles": "일본어 같은 외국어 대사의 화면 한국어 자막을 읽어요",
+               "voice": "대사마다 목소리를 묶고 누가 말했는지 정해요",
                "highlights": "AI 가 대사를 읽고 하이라이트 장면을 골라 제목을 붙여요"}
 # 장르마다 뜻이 다른 단계의 이름·설명 (header: LoL 은 op.gg 경기 정보, 드라마는 TMDB 작품·출연진)
 GENRE_STAGE_LABELS = {"drama": {"header": "작품·출연진", "segments": "장면 나누기"}}

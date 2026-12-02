@@ -16,6 +16,55 @@
     <li><del>지운 글자</del> <ins>고친 글자</ins></li>
   </ul>
   <p class="legend-note dim">O/X 를 누르면 검수 상태가 바뀌어요. 받아쓴 원문이 맞으면 O, 틀리면 고쳐서 저장하세요.</p>
+  {% if voice_groups is not None and game.genre == "drama" %}
+  <section class="card voice-box" id="voice-groups">
+    <div class="voice-head">
+      <h3>목소리 묶음 <span class="dim small">· {{ voice_groups|length }}개{% if voice_unknown %}, 이름 모름 {{ voice_unknown }}개{% endif %}</span></h3>
+      <form method="post" action="{% url 'game_action' game.id %}">
+        {% csrf_token %}<input type="hidden" name="action" value="analyze"><input type="hidden" name="stages" value="voice">
+        <button class="btn small" title="정한 이름을 묶음 전체에 퍼뜨린다 (목소리 지문은 다시 뽑지 않아 금방 끝남)">목소리 다시 정리</button>
+      </form>
+    </div>
+    {% if not voice_done %}<p class="dim small">아직 목소리 단계를 안 돌렸어요. "목소리 다시 정리"를 누르면 대사마다 목소리를 묶어요 (처음엔 몇 분).</p>{% endif %}
+    <p class="dim small">같은 목소리끼리 묶은 것이에요. 묶음마다 한 줄만 누구인지 정하고 "목소리 다시 정리"를 누르면 그 묶음 전체에 이름이 붙어요. 이름은 사람이 정한 것 &gt; 화면에 혼자 보인 얼굴 2번 이상 순으로 붙고, 증거가 없으면 모름으로 남아요.</p>
+    {% if game.video_url %}<video id="voice-player" src="{{ game.video_url }}" preload="none" playsinline hidden></video>{% endif %}
+    <ul class="voice-groups">
+      {% for g in voice_groups %}
+      <li class="voice-group{% if not g.name %} is-unknown{% endif %}">
+        <div class="voice-name"><b>{% if g.name %}{{ g.name }}{% else %}모름{% endif %}</b> <span class="dim small">{{ g.id }} · {{ g.size }}줄</span></div>
+        <ol class="voice-samples">
+          {% for ln in g.samples %}<li>{% if game.video_url %}<button type="button" class="btn small ghost" data-voice-play="{{ ln.start_sec }}~{{ ln.end_sec }}" aria-label="{{ ln.start_sec|tc }} 소리 듣기">▶</button>{% endif %}
+            <span class="mono dim">{{ ln.start_sec|tc }}</span> {{ ln.subtitle|default:ln.text|truncatechars:40 }}</li>{% endfor %}
+        </ol>
+        {% with ln=g.samples.0 %}
+        <form method="post" action="{% url 'line_review' game.id ln.id %}" class="voice-pick">
+          {% csrf_token %}<input type="hidden" name="action" value="speaker"><input type="hidden" name="back" value="voice">
+          <select name="speaker" aria-label="{{ g.id }} 은 누구">
+            <option value="">{% if g.name %}이름 바꾸기{% else %}누구인지 고르기{% endif %}</option>
+            {% for cid, label in cast_options %}<option value="{{ cid }}"{% if ln.human_speaker == cid %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          <button class="btn small ghost">정하기</button>
+        </form>
+        {% endwith %}
+      </li>
+      {% empty %}
+      <li class="dim small">묶음이 아직 없어요.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <script>
+  (() => {  // 목소리 묶음: 대사 구간 소리만 듣기 (원본 영상을 숨겨 두고 그 구간만 재생)
+    const v = document.getElementById("voice-player");
+    if (!v) return;
+    let stop = null;
+    v.addEventListener("timeupdate", () => { if (stop !== null && v.currentTime >= stop) { v.pause(); stop = null; } });
+    document.querySelectorAll("[data-voice-play]").forEach(b => b.addEventListener("click", () => {
+      const [a, e] = b.dataset.voicePlay.split("~").map(Number);
+      v.currentTime = Math.max(0, a - 0.2); stop = e + 0.2; v.play();
+    }));
+  })();
+  </script>
+  {% endif %}
   {% if not lines %}<p class="notice">이 조건에 맞는 대사가 없어요.</p>{% endif %}
   <ol class="line-list">
     {% for line in lines %}
@@ -33,6 +82,18 @@
         <p class="line-src">{{ line.text }}</p>
         {% endif %}
         {% if line.subtitle %}<div class="line-asr"><span class="tag">화면 자막</span><span>{{ line.subtitle }}</span></div>{% endif %}
+        {% if cast_options %}
+        <form class="line-speaker" method="post" action="{% url 'line_review' game.id line.id %}">
+          {% csrf_token %}<input type="hidden" name="action" value="speaker"><input type="hidden" name="only" value="{{ only }}">
+          <span class="dim small">말한 사람</span>
+          <b class="small">{{ line.speaker_label|default:"모름" }}</b>{% if line.speaker_source_label %} <span class="tag">{{ line.speaker_source_label }}</span>{% endif %}
+          {% if line.screen.voice_group %}<span class="dim small">{{ line.screen.voice_group }}</span>{% endif %}
+          <select name="speaker" aria-label="말한 사람 고치기" onchange="this.form.submit()">
+            <option value="">{% if line.human_speaker %}사람이 정한 것 지우기{% else %}고치기{% endif %}</option>
+            {% for cid, label in cast_options %}<option value="{{ cid }}"{% if line.human_speaker == cid %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </form>
+        {% endif %}
         <details class="line-edit">
           <summary>{% if line.fixed %}다시 고치기{% else %}고치기{% endif %}</summary>
           <form class="edit-box" method="post" action="{% url 'line_review' game.id line.id %}">

@@ -69,12 +69,17 @@ def cut_apply(request, game_id):
     return _cut_json(run)
 
 
-def _cut_source(data):
-    """analyzer.json → 컷 탭 재료 {segments, transitions}. 전환은 header.transitions.
-    장면은 전환마다 붙은 원래 앞뒤 구간(before·after, segments 단계, 사람이 고친 컷이 반영되기 전)으로 만든다.
-    analyzer.json 의 컷은 사람이 컷을 합치거나 더한 뒤라 전환과 맞지 않을 수 있다 (코드 리뷰 12-01).
-    before·after 가 없는 옛 analyzer.json 만 컷으로 만들고 시각으로 붙인다."""
-    transitions = (data.get("header") or {}).get("transitions") or []
+def _cut_source(data, transitions=None):
+    """analyzer.json + 원래 전환(19번 transitions) → 컷 탭 재료 {segments, transitions}.
+    장면은 사람이 고친 컷이 반영되기 전 원래 구간으로 만든다 (analyzer.json 의 컷은 사람이 컷을 합치거나 더한 뒤라
+    전환과 맞지 않을 수 있다, 코드 리뷰 12-01).
+    - LoL: 전환마다 붙은 앞뒤 구간(before·after, 화면 종류·경기 시간 포함)
+    - 드라마 (analyzer.json 3.5.0): 전환 시각 사이를 영상 범위(header.video.range) 안에서 잇는다
+    - 둘 다 아니면(옛 LoL) analyzer.json 컷으로 만들고 전환은 시각으로 붙인다
+    transitions 를 안 주면 analyzer.json header.transitions (옛 결과)."""
+    h = data.get("header") or {}
+    if transitions is None:
+        transitions = h.get("transitions") or []
     if any(tr.get("before") or tr.get("after") for tr in transitions):
         by_start = {}
         for tr in transitions:
@@ -84,6 +89,21 @@ def _cut_source(data):
                     row = by_start.setdefault(s["start_sec"], {k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end")})
                     row[key] = tr["id"]
         return {"segments": [by_start[k] for k in sorted(by_start)], "transitions": transitions}
+    rng = (h.get("video") or {}).get("range")
+    if rng:
+        rows, cursor, prev = [], rng["from_sec"], None
+
+        def add(end, out_id):
+            row = {"start_sec": cursor, "end_sec": end, "kind": None, "game_start": None, "game_end": None}
+            row.update({k: v for k, v in (("transition_in", prev), ("transition_out", out_id)) if v is not None})
+            rows.append(row)
+        for tr in sorted(transitions, key=lambda t: t["start_sec"]):
+            if tr["start_sec"] > cursor:
+                add(tr["start_sec"], tr["id"])
+            cursor, prev = max(cursor, tr["end_sec"]), tr["id"]
+        if rng["to_sec"] > cursor:
+            add(rng["to_sec"], None)
+        return {"segments": rows, "transitions": transitions}
     rows = []
     for node in data.get("segments") or []:
         for c in (node.get("children") or []) if node.get("type") == "phase" else [node]:

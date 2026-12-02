@@ -26,6 +26,17 @@ class CutSourceTest(SimpleTestCase):
         self.assertEqual(src["transitions"], [])
 
 
+class CutSourceDramaTest(SimpleTestCase):
+    """드라마 analyzer.json 3.5.0: 원래 전환은 19번 transitions, 장면은 전환 시각 사이를 영상 범위 안에서 잇는다."""
+
+    def test_spans_between_transitions(self):
+        data = {"header": {"video": {"range": {"from_sec": 0.0, "to_sec": 30.0}}}, "segments": [cut(0, 30)]}  # 사람이 합친 뒤 한 컷
+        trans = [{"id": 2, "start_sec": 19.5, "end_sec": 20.0, "kind": "dissolve"}, {"id": 1, "start_sec": 10.0, "end_sec": 10.0, "kind": "cut"}]
+        rows = _cut_source(data, trans)["segments"]
+        self.assertEqual([(r["start_sec"], r["end_sec"], r.get("transition_in"), r.get("transition_out")) for r in rows],
+                         [(0.0, 10.0, None, 1), (10.0, 19.5, 1, 2), (20.0, 30.0, 2, None)])
+
+
 class CutSourceRawSidesTest(SimpleTestCase):
     """전환의 원래 앞뒤 구간(before·after)이 있으면 그것으로 (사람이 컷을 합쳐도 전환과 맞음)."""
 

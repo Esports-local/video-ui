@@ -148,6 +148,30 @@ class GenreTabsTest(SimpleTestCase):
         self.assertEqual(r.status_code, 307)
         self.assertEqual(r["Location"], "/videos/2/cuts/3/review/?x=1")
 
+    def test_drama_lines_voice_groups(self, _):
+        """드라마 대사 검수: 말한 사람(근거) · 고르기 목록 · 목소리 묶음 칸 (이름 모름 묶음 표시, 묶음 대표 대사에 이름 정하기)."""
+        game = {**DRAMA_GAME, "video_url": "http://a/v.mp4", "stages": DRAMA_GAME["stages"] + [{"stage": "voice", "status": "done", "elapsed_sec": 3}]}
+        who = {"id": "char-1", "role": "이가경 / 금서희", "actor": "김유정"}
+        lines = [{"id": 1, "start_sec": 1.0, "end_sec": 4.0, "text": "안녕", "review": None,
+                  "screen": {"speaker": who, "speaker_source": "voice", "voice_group": 1, "on_screen": []}},
+                 {"id": 2, "start_sec": 5.0, "end_sec": 6.0, "text": "はい", "subtitle": "네", "review": {"speaker": None},
+                  "screen": {"speaker": None, "speaker_source": None, "voice_group": 2, "on_screen": []}}]
+        chars = {"cast": [{"id": 3, "char_id": "char-1", "role": "이가경 / 금서희", "actor": "김유정"},
+                          {"id": 4, "char_id": "char-7", "role": "스즈키", "actor": "김도현"}], "faces": []}
+        with mock.patch("web.views.api.get_game", return_value=game), \
+             mock.patch("web.views.api.get_game_lines", return_value=lines), \
+             mock.patch("web.views.api.get_game_characters", return_value=chars):
+            r = self.client.get("/videos/2/?tab=lines")
+        self.assertEqual([(g["id"], g["name"], g["size"]) for g in r.context["voice_groups"]], [(1, "이가경", 1), (2, None, 1)])
+        self.assertEqual(r.context["voice_unknown"], 1)
+        self.assertContains(r, "목소리 다시 정리")
+        self.assertContains(r, 'data-voice-play="5.0~6.0"')
+        self.assertContains(r, '<option value="char-7">스즈키 (김도현)</option>')
+        with mock.patch("web.views.api.review_line") as rv:
+            res = self.client.post("/videos/2/lines/2/review/", {"action": "speaker", "speaker": "char-7", "back": "voice"})
+        rv.assert_called_once_with(2, 2, speaker="char-7")
+        self.assertTrue(res["Location"].endswith("#voice-groups"))
+
     def test_old_characters_url_redirects(self, _):
         r = self.client.get("/videos/2/characters/")
         self.assertRedirects(r, "/videos/2/?tab=characters", fetch_redirect_response=False)
