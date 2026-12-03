@@ -7,7 +7,7 @@
     "esports": {
       "source": {
         "source": "github",
-        "repo": "Esports-local/dev-workflow"
+        "repo": "Video-local/dev-workflow"
       }
     }
   }
