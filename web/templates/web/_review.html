@@ -14,7 +14,7 @@
 <div class="toolbar cut-review-bar">
   <button type="button" class="btn small ghost" id="cut-mode" aria-pressed="false" title="수정 모드에서만 검수·수정이 저장된다 (q)">수정 모드 켜기</button>
   <span id="cut-review-summary" class="mono">컷 {{ cut_summary.pass|add:cut_summary.fail }}/{{ cut_summary.total }} · <span class="v-pass">통과 {{ cut_summary.pass }}</span> · <span class="v-fail">불통 {{ cut_summary.fail }}</span> · <span class="gold">고침 {{ cut_summary.fixed|default:0 }} · 추가 {{ cut_summary.added|default:0 }}</span></span>
-  <span id="line-review-summary" class="mono">대사 {{ line_summary.pass|add:line_summary.fail }}/{{ line_summary.total }} · <span class="v-pass">통과 {{ line_summary.pass }}</span> · <span class="v-fail">불통 {{ line_summary.fail }}</span> · <span class="gold">고침 {{ line_summary.fixed }}</span></span>
+  <span id="line-review-summary" class="mono">대사 {{ line_summary.pass|add:line_summary.fail }}/{{ line_summary.total }} · <span class="v-pass">통과 {{ line_summary.pass }}</span> · <span class="v-fail">불통 {{ line_summary.fail }}</span> · <span class="gold">고침 {{ line_summary.fixed }} · 추가 {{ line_summary.added|default:0 }}</span></span>
   {% if voice_stats %}<span class="mono" id="voice-stats" title="이름이 붙은 비율이에요, 맞는지는 따로 확인해야 해요">목소리 묶음 {{ voice_stats.named_groups }}/{{ voice_stats.groups }} · 이름 붙은 대사 {{ voice_stats.named_lines }}/{{ voice_stats.lines }}</span>{% endif %}
   <span class="tabs" id="cut-filter">
     <button type="button" data-filter="" aria-pressed="true">전체</button>
@@ -23,7 +23,7 @@
     <button type="button" data-filter="fixed" aria-pressed="false">고친 것</button>
   </span>
   <span class="dim small">거르기는 ← → 로 옮겨 갈 컷을 고른다 (대사가 있는 컷만)</span>
-  <span class="dim small edit-only">고른 칸(컷 또는 대사, ↑ ↓): 1 통과 · 2 불통 · 0 지우기 (누르면 다음 칸으로) · e 문장 고치기 · 컷 시작 전환: m 재생 위치로 옮기기 · k 종류 바꾸기 · x 전환 아님 · d 지우기 · a 재생 위치에 전환 추가 · q 수정 모드 끄기</span>
+  <span class="dim small edit-only">고른 칸(컷 또는 대사, ↑ ↓): 1 통과 · 2 불통 · 0 지우기 (누르면 다음 칸으로) · e 문장 고치기 · [ ] 빠진 대사 추가(시작·끝) · 컷 시작 전환: m 재생 위치로 옮기기 · k 종류 바꾸기 · x 전환 아님 · d 지우기 · a 재생 위치에 전환 추가 · q 수정 모드 끄기</span>
   <button type="button" class="btn small edit-only" id="cut-apply" title="고친 컷으로 {{ apply_labels|join:' · ' }} 단계를 다시 돌린다 (장르 정의 apply_stages)">숏폼에 반영</button>
   {% csrf_token %}
 </div>
@@ -94,7 +94,9 @@
           </form>
         </section>
         {% endif %}
-        <h4 class="small review-lines-head">이 컷의 대사 <span class="dim" id="cut-sel-lines-n"></span></h4>
+        <h4 class="small review-lines-head">이 컷의 대사 <span class="dim" id="cut-sel-lines-n"></span>
+          <span class="dim edit-only">· 빠진 대사는 재생하며 [ 시작 · ] 끝</span></h4>
+        <div class="new-line edit-only" id="cut-sel-new" hidden></div>
         <ol class="review-lines" id="cut-sel-lines"></ol>
       </div>
     </section>

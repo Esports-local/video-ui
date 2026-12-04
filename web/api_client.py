@@ -54,6 +54,23 @@ def review_line(game_id, line_id, text=None, reviewed=None, speaker=None, verdic
     return _http("POST", f"/games/{game_id}/lines/{line_id}/review", json=body)
 
 
+def add_line(game_id, start_sec, text, end_sec=None, speaker=""):
+    """POST /games/{id}/lines — ASR 가 놓친 대사 추가 (26번). 끝을 안 주면 시작 + 2초"""
+    body = {"start_sec": start_sec, "text": text, **({"end_sec": end_sec} if end_sec is not None else {}),
+            **({"speaker": speaker} if speaker else {})}
+    return _http("POST", f"/games/{game_id}/lines", json=body)
+
+
+def update_added_line(game_id, added_id, **fields):
+    """POST /games/{id}/lines/added/{added_id} — 추가한 대사 고치기 (27번: text · start_sec · end_sec · verdict · speaker)"""
+    return _http("POST", f"/games/{game_id}/lines/added/{added_id}", json=fields)
+
+
+def remove_added_line(game_id, added_id):
+    """POST /games/{id}/lines/added/{added_id}/remove — 추가한 대사 지우기 (28번)"""
+    return _http("POST", f"/games/{game_id}/lines/added/{added_id}/remove")
+
+
 def create_short(game_id, segments, title="", event_ids=None):
     """POST /games/{id}/shorts — 구간 목록으로 숏폼 만들기. 같은 요청이면 기존 숏폼 (15번)"""
     return _http("POST", f"/games/{game_id}/shorts", json={"segments": segments, "title": title, "event_ids": event_ids or []})

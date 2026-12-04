@@ -770,3 +770,6 @@ a.genre { color: var(--ink); text-decoration: none; }
 .face-rows img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: var(--line); }
 .face-rows .is-check b { color: var(--amber); }
 .face-rows select { font-size: 12px; margin-left: auto; }
+.new-line { border: 1px dashed var(--amber); border-radius: 8px; padding: 8px; margin: 0 0 8px; display: grid; gap: 6px; }
+.new-line textarea { width: 100%; }
+.tag.is-added { color: var(--amber); }

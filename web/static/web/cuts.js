@@ -312,7 +312,7 @@
     const tr = translated(ln);
     const main = ln.fixed || (tr ? ln.subtitle : ln.text);
     const origTag = tr ? `원문 (${esc(ln.language)})` : "ASR 원문";
-    const text = `<p class="line-src">${esc(main)}</p>`
+    const text = `<p class="line-src">${ln.added ? '<span class="tag is-added">사람이 추가</span> ' : ""}${esc(main)}</p>`
       + (ln.fixed || tr ? `<div class="line-asr"><span class="tag">${origTag}</span><span>${esc(ln.text)}</span></div>` : "")
       + (ln.fixed && tr ? `<div class="line-asr"><span class="tag">번역</span><span>${esc(ln.subtitle)}</span></div>` : "")
       + (!tr && ln.subtitle ? `<div class="line-asr"><span class="tag">화면 자막</span><span>${esc(ln.subtitle)}</span></div>` : "");
@@ -328,7 +328,8 @@
       + `${speakerHtml(ln)}${editor}</div>`
       + `<span class="review-verdict edit-only"><button type="button" class="vbtn v-pass" data-line-verdict="pass" aria-pressed="${ln.verdict === "pass"}">통과</button>`
       + `<button type="button" class="vbtn v-fail" data-line-verdict="fail" aria-pressed="${ln.verdict === "fail"}">불통</button>`
-      + `<button type="button" class="ebtn" data-edit-line="${ln.id}" title="문장 고치기 (e)">고치기</button></span></li>`;
+      + `<button type="button" class="ebtn" data-edit-line="${ln.id}" title="문장 고치기 (e)">고치기</button>`
+      + `${ln.added ? `<button type="button" class="ebtn" data-remove-added="${ln.id}" title="추가한 대사 지우기">지우기</button>` : ""}</span></li>`;
   }
 
   function renderSel() {
@@ -561,6 +562,7 @@
       Digit1: () => judgeFocused("pass"), Digit2: () => judgeFocused("fail"), Digit0: () => judgeFocused(null),
       KeyE: editFocused, KeyM: () => editSel("move"), KeyK: () => editSel("kind"), KeyX: () => editSel("remove"), KeyA: addHere,
       KeyD: deleteHere, Delete: deleteHere, Backspace: deleteHere,
+      BracketLeft: () => markLine("start"), BracketRight: () => markLine("end"),
     };
     if (editing) Object.assign(acts, editActs);
     const act = acts[e.code];
@@ -594,7 +596,8 @@
     const pass = lines.filter((x) => x.verdict === "pass").length;
     const fail = lines.filter((x) => x.verdict === "fail").length;
     lineSummaryEl.innerHTML = `대사 ${pass + fail}/${lines.length} · <span class="v-pass">통과 ${pass}</span> · `
-      + `<span class="v-fail">불통 ${fail}</span> · <span class="gold">고침 ${lines.filter((x) => x.fixed).length}</span>`;
+      + `<span class="v-fail">불통 ${fail}</span> · <span class="gold">고침 ${lines.filter((x) => x.fixed).length}`
+      + ` · 추가 ${lines.filter((x) => x.added).length}</span>`;
   }
 
   function fixText(fix) {
@@ -644,14 +647,17 @@
   // 대사 하나 저장 (action: verdict · save · revert · speaker). 먼저 그리고, 실패하면 되돌린다
   // 저장했으면 true, 실패했으면 false (되돌리기 → 통과처럼 차례로 저장할 때 앞이 실패하면 멈춘다)
   async function saveLine(ln, fields, optimistic = {}) {
-    const prev = { verdict: ln.verdict, fixed: ln.fixed, human_speaker: ln.human_speaker };
+    const prev = { verdict: ln.verdict, fixed: ln.fixed, human_speaker: ln.human_speaker, text: ln.text };
     Object.assign(ln, optimistic);
     renderSel(); renderTimeline(); showLineSummary();
     try {
-      const res = await post(data.line_url.replace("/lines/0/", `/lines/${ln.id}/`), fields);
+      const url = ln.added ? data.line_added_url.replace("/added/0/", `/added/${ln.added}/`)  // 사람이 추가한 대사 (27번)
+        : data.line_url.replace("/lines/0/", `/lines/${ln.id}/`);
+      const res = await post(url, fields);
       const r = res.review || {};
       ln.verdict = r.verdict || null;
-      ln.fixed = r.text || null;
+      ln.fixed = ln.added ? null : r.text || null;  // 추가한 대사는 문장 자체를 고친다
+      if (ln.added) ln.text = res.text;
       ln.human_speaker = r.speaker || null;
     } catch (err) {
       Object.assign(ln, prev);
@@ -691,7 +697,78 @@
     renderSel();
   }
 
-  const lineById = (id) => lines.find((x) => x.id === Number(id));
+  // ------------------------------------------------------------ 빠진 대사 추가 (26번, 12-04)
+  // 재생하며 [ 로 시작, ] 로 끝을 재생 위치에 찍으면 고른 컷 칸에 새 대사 칸이 열린다. ] 만 누르면 2초 전부터
+  const newBox = selEl("new");
+  let draft = null;  // {start, end}
+  function markLine(which) {
+    const t = Math.round(now * 1000) / 1000;
+    if (which === "start") draft = { start: t, end: null };
+    else if (!draft || t <= draft.start) draft = { start: Math.max(R0, Math.round((t - 2) * 1000) / 1000), end: t };
+    else draft.end = t;
+    const ci = cutAt(draft.start);
+    if (ci !== sel) select(ci, { move: false });
+    renderDraft(which === "end");
+    nowLabel.textContent = which === "start" ? `새 대사 시작 ${mmss(t)} · 끝에서 ] ` : "새 대사 문장을 쓰고 Enter";
+  }
+  function renderDraft(focus) {
+    if (!newBox) return;
+    newBox.hidden = !draft;
+    if (!draft) { newBox.innerHTML = ""; return; }
+    const opts = cast.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+    newBox.innerHTML = `<div class="new-line-head mono small">새 대사 ${mmss(draft.start)} ~ ${draft.end !== null ? mmss(draft.end) : "(끝 ] , 없으면 +2초)"}</div>`
+      + `<textarea rows="2" data-new-line placeholder="들리는 대사를 쓰세요"></textarea>`
+      + `<div class="edit-actions"><span class="dim small">[ 시작 · ] 끝 (재생 위치) · Enter 저장 · Esc 취소</span><span class="edit-buttons">`
+      + `${cast.length ? `<select data-new-speaker aria-label="말한 사람"><option value="">말한 사람 모름</option>${opts}</select>` : ""}`
+      + `<button type="button" class="btn small ghost" data-new-cancel>취소</button><button type="button" class="btn small" data-new-save>추가</button></span></div>`;
+    if (focus) newBox.querySelector("textarea").focus();
+  }
+  async function saveDraft() {
+    const text = newBox.querySelector("textarea").value.trim();
+    if (!text) { nowLabel.textContent = "대사 문장을 쓰세요"; return; }
+    const sp = newBox.querySelector("[data-new-speaker]");
+    const fields = { start_sec: draft.start, text, speaker: sp ? sp.value : "" };
+    if (draft.end !== null) fields.end_sec = draft.end;
+    try {
+      const ln = await post(data.line_add_url, fields);
+      lines.push(ln);
+      lines.sort((a, b) => a.start_sec - b.start_sec);
+      draft = null;
+      renderDraft();
+      buildCuts();
+      sel = cutAt(ln.start_sec);
+      fi = items(cuts[sel]).findIndex((it) => it.ln === ln);
+      renderSel(); renderTimeline(); showLineSummary();
+      nowLabel.textContent = `대사를 추가했습니다 (${mmss(ln.start_sec)})`;
+    } catch (err) {
+      nowLabel.textContent = `추가 실패: ${err.message}`;
+    }
+  }
+  async function removeAdded(ln) {
+    try {
+      await post(data.line_added_url.replace("/added/0/", `/added/${ln.added}/`), { action: "remove" });
+    } catch (err) {
+      nowLabel.textContent = `지우기 실패: ${err.message}`;
+      return;
+    }
+    lines.splice(lines.indexOf(ln), 1);
+    editingLine = null;
+    buildCuts(); renderSel(); renderTimeline(); showLineSummary();
+    nowLabel.textContent = "추가한 대사를 지웠습니다";
+  }
+  if (newBox) {
+    newBox.addEventListener("click", (e) => {
+      if (e.target.closest("[data-new-save]")) saveDraft();
+      if (e.target.closest("[data-new-cancel]")) { draft = null; renderDraft(); }
+    });
+    newBox.addEventListener("keydown", (e) => {
+      if (!e.target.closest("textarea")) return;
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveDraft(); }
+      if (e.key === "Escape") { e.preventDefault(); draft = null; renderDraft(); }
+    });
+  }
+
+  const lineById = (id) => lines.find((x) => String(x.id) === String(id));  // 사람이 추가한 대사는 "a<추가 id>"
 
   async function saveText(id) {
     const ln = lineById(id);
@@ -699,6 +776,10 @@
     const text = ta ? ta.value.trim() : "";
     if (!ln || !text) return;
     editingLine = null;
+    if (ln.added) {  // 사람이 추가한 대사: 문장을 바로 고친다 (원문이 없음)
+      if (text === ln.text) return saveLine(ln, { action: "verdict", verdict: "pass" }, { verdict: "pass" });
+      return saveLine(ln, { action: "save", text, check: "1" }, { text, verdict: "pass" });
+    }
     // 번역으로 보이는 대사를 그대로 두고 Enter: 고친 것이 아니라 통과만 (12-04 코드 리뷰). 고친 뒤 번역 문장으로 되돌렸으면 원래대로
     if (translated(ln) && text === ln.subtitle.trim()) {  // 자막 앞뒤 공백은 빼고 비교
       if (ln.fixed && !(await saveLine(ln, { action: "revert", asr_text: ln.text }, { fixed: null }))) return;  // 차례로, 되돌리기가 실패하면 통과도 안 함
@@ -753,6 +834,7 @@
       return;
     }
     if (e.target.closest("[data-edit-line]")) { fi = j; editingLine = ln.id; renderSel(); return; }
+    if (e.target.closest("[data-remove-added]")) { removeAdded(ln); return; }
     if (fi !== j) { fi = j; renderSel(); }
   });
 

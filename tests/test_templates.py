@@ -143,7 +143,7 @@ class GenreTabsTest(SimpleTestCase):
             r = self.client.get("/videos/2/?tab=cuts")
         self.assertEqual(r.context["tab"], "review")
         self.assertEqual(r.context["cuts"]["lines"][0]["verdict"], "pass")  # 예전 O 는 통과
-        self.assertEqual(r.context["line_summary"], {"total": 1, "pass": 1, "fail": 0, "fixed": 0})
+        self.assertEqual(r.context["line_summary"], {"total": 1, "pass": 1, "fail": 0, "fixed": 0, "added": 0})
         self.assertTrue(r.context["cuts"]["transitions"][0]["black"])
         self.assertEqual(r.context["cuts"]["segments"][1]["transition_in"], 1)
         self.assertContains(r, 'id="cut-apply"')
@@ -216,6 +216,24 @@ class GenreTabsTest(SimpleTestCase):
         with mock.patch("web.views.api.review_line", side_effect=ApiError("대사를 찾을 수 없습니다", 404)):
             r = self.client.post("/videos/2/lines/9/review/", {"action": "verdict", "verdict": ""}, HTTP_ACCEPT="application/json")
         self.assertEqual((r.status_code, r.json()["error"]), (404, "대사를 찾을 수 없습니다"))
+
+    def test_line_add_and_edit_json(self, _):
+        """검수 탭 스크립트: 빠진 대사 추가(26번) · 고치기(27번) · 지우기(28번). 추가한 대사는 id "a<추가 id>"."""
+        added = {"id": None, "added_id": 5, "start_sec": 30.0, "end_sec": 32.0, "language": None, "text": "빠진 대사",
+                 "subtitle": None, "screen": {}, "review": {"text": None, "reviewed": True, "verdict": "pass", "speaker": None}}
+        with mock.patch("web.views.api.add_line", return_value=added) as al:
+            r = self.client.post("/videos/2/lines/add/", {"start_sec": "30", "text": "빠진 대사"}, HTTP_ACCEPT="application/json")
+        al.assert_called_once_with(2, 30.0, "빠진 대사", end_sec=None, speaker="")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual((r.json()["id"], r.json()["added"], r.json()["verdict"]), ("a5", 5, "pass"))
+        with mock.patch("web.views.api.update_added_line", return_value={**added, "text": "고침"}) as ua:
+            r = self.client.post("/videos/2/lines/added/5/", {"action": "save", "text": "고침", "check": "1"})
+        ua.assert_called_once_with(2, 5, text="고침", verdict="pass")
+        self.assertEqual(r.json()["text"], "고침")
+        with mock.patch("web.views.api.remove_added_line", return_value={"added_id": 5, "removed": True}):
+            self.assertTrue(self.client.post("/videos/2/lines/added/5/", {"action": "remove"}).json()["removed"])
+        r = self.client.post("/videos/2/lines/add/", {"text": "x"})
+        self.assertEqual(r.status_code, 400)
 
     def test_old_characters_url_redirects(self, _):
         r = self.client.get("/videos/2/characters/")

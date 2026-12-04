@@ -42,3 +42,50 @@ def line_review(request, game_id, line_id):
         return JsonResponse({"id": line_id, "review": (res or {}).get("review")})
     query = {"tab": "review", **({"msg": msg} if msg else {})}
     return redirect(f"/videos/{game_id}/?{urlencode(query)}")
+
+
+def _float(f, name):
+    try:
+        return float(f[name]) if f.get(name) not in (None, "") else None
+    except ValueError:
+        raise ApiError(f"{name} 는 숫자입니다", 400)
+
+
+@require_POST
+def line_add(request, game_id):
+    """검수 탭 스크립트: ASR 가 놓친 대사 추가 (26번) → 검수 탭 대사 모양 JSON."""
+    from .cuts import _line_json
+
+    f = request.POST
+    try:
+        start = _float(f, "start_sec")
+        if start is None:
+            raise ApiError("start_sec 가 없습니다", 400)
+        res = api.add_line(game_id, start, f.get("text", ""), end_sec=_float(f, "end_sec"), speaker=f.get("speaker", ""))
+    except ApiError as e:
+        return JsonResponse({"error": e.message}, status=e.status or 502)
+    return JsonResponse(_line_json(res), status=201)
+
+
+@require_POST
+def line_added(request, game_id, added_id):
+    """검수 탭 스크립트: 추가한 대사 고치기·지우기 (27·28번). action 은 line_review 와 같은 이름
+    (verdict · save(+check 면 통과) · speaker) + remove."""
+    from .cuts import _line_json
+
+    f = request.POST
+    action = f.get("action")
+    try:
+        if action == "remove":
+            return JsonResponse(api.remove_added_line(game_id, added_id))
+        if action == "verdict":
+            res = api.update_added_line(game_id, added_id, verdict=f.get("verdict", ""))
+        elif action == "save":
+            res = api.update_added_line(game_id, added_id, text=f.get("text", ""), **({"verdict": "pass"} if f.get("check") else {}))
+        elif action == "speaker":
+            res = api.update_added_line(game_id, added_id, speaker=f.get("speaker", ""))
+        else:
+            raise ApiError("action 이 없습니다", 400)
+    except ApiError as e:
+        return JsonResponse({"error": e.message}, status=e.status or 502)
+    return JsonResponse({**_line_json(res), "review": res.get("review")})

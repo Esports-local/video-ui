@@ -124,7 +124,9 @@ def _line_json(ln):
     """검수 탭 스크립트에 넘길 대사 하나. verdict 는 api 가 준 값 (예전 O 는 통과)."""
     review = ln.get("review") or {}
     s = ln.get("screen") or {}
-    return {"id": ln["id"], "start_sec": ln["start_sec"], "end_sec": ln["end_sec"], "text": ln["text"],
+    added = ln.get("added_id")  # 사람이 추가한 대사 (26번): id 가 없어 "a<추가 id>" 로 부른다
+    return {"id": ln["id"] if ln.get("id") is not None else f"a{added}", "added": added,
+            "start_sec": ln["start_sec"], "end_sec": ln["end_sec"], "text": ln["text"],
             "fixed": review.get("text"), "language": ln.get("language"), "verdict": review.get("verdict") or ("pass" if review.get("reviewed") else None),
             "subtitle": ln.get("subtitle"), "speaker": ln.get("speaker_label"), "speaker_src": ln.get("speaker_source_label"),
             "human_speaker": review.get("speaker"), "group": s.get("voice_group"), "game_time": s.get("game_time")}
@@ -132,7 +134,8 @@ def _line_json(ln):
 
 def _line_summary(lines):
     v = [x["verdict"] for x in lines]
-    return {"total": len(lines), "pass": v.count("pass"), "fail": v.count("fail"), "fixed": sum(1 for x in lines if x["fixed"])}
+    return {"total": len(lines), "pass": v.count("pass"), "fail": v.count("fail"), "fixed": sum(1 for x in lines if x["fixed"]),
+            "added": sum(1 for x in lines if x.get("added"))}
 
 
 def _cuts_context(game, seg, cut_reviews=None, lines=(), cast=None):
@@ -156,6 +159,8 @@ def _cuts_context(game, seg, cut_reviews=None, lines=(), cast=None):
     data = {"video_url": game.get("video_url"), "range": [lo, hi] if lo is not None and hi > lo else None,
             "lines": line_rows, "cast": [list(c) for c in cast or []],
             "line_url": f"/videos/{game['id']}/lines/0/review/",  # 0 자리에 대사 id
+            "line_add_url": f"/videos/{game['id']}/lines/add/",
+            "line_added_url": f"/videos/{game['id']}/lines/added/0/",  # 0 자리에 추가 id
             "labels": CUT_KIND_LABELS,
             "segments": [{k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end", "transition_in")} for s in segments],
             "transitions": [{**{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind", "black")},
