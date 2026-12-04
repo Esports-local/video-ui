@@ -47,9 +47,10 @@ def get_game_lines(game_id, from_sec=None, to_sec=None):
     return _http("GET", f"/games/{game_id}/lines", params=params)
 
 
-def review_line(game_id, line_id, text=None, reviewed=None, speaker=None):
-    """POST /games/{id}/lines/{line_id}/review — 고친 문장 / 검수 O(true)·X(false) / 드라마 말한 사람(char id, "" 이면 지움) 저장"""
-    body = {k: v for k, v in (("text", text), ("reviewed", reviewed), ("speaker", speaker)) if v is not None}
+def review_line(game_id, line_id, text=None, reviewed=None, speaker=None, verdict=None):
+    """POST /games/{id}/lines/{line_id}/review — 고친 문장 / 통과 pass·불통 fail("" 이면 지움) / 검수 O(true)·X(false)
+    / 드라마 말한 사람(char id, "" 이면 지움) 저장"""
+    body = {k: v for k, v in (("text", text), ("reviewed", reviewed), ("speaker", speaker), ("verdict", verdict)) if v is not None}
     return _http("POST", f"/games/{game_id}/lines/{line_id}/review", json=body)
 
 
@@ -73,9 +74,11 @@ def remove_short(short_id):
     return _http("POST", f"/shorts/{short_id}/remove")
 
 
-def parse_short_query(game_id, text):
-    """POST /games/{id}/shorts/query — 모음 요청 글 → 조건 (18번, LLM, LoL). {text, filter, title, note, error}"""
-    return _http("POST", f"/games/{game_id}/shorts/query", json={"text": text}, timeout=70)
+def search_scenes(game_id, text):
+    """POST /games/{id}/scenes/search — 장면 검색 (18번, 두 장르). 문장 → 조건(LLM) → 장면.
+    {text, conditions{people, action, tags, group, rest, title}, dropped, scenes[{id, start, end, people, action, tags, text, source, matched_by}],
+     total, note, llm_calls}"""
+    return _http("POST", f"/games/{game_id}/scenes/search", json={"text": text}, timeout=130)
 
 
 def get_game_events(game_id):
@@ -125,15 +128,18 @@ def cancel_game(game_id):
 
 # ---------------------------------------------------------------- Claude Code 스킬 사용·선택 평가
 
-def get_skills(batch=None, compare=None):
-    """GET /skills — 스킬별 집계 (사용 기록 + 선택 평가), 결과 이름 목록, 진행 중인 평가 실행. compare: 비교할 결과 이름"""
-    params = {k: v for k, v in (("batch", batch), ("compare", compare)) if v}
+def get_skills(batch=None, compare=None, rejudge=False, common=False):
+    """GET /skills — 스킬별 집계 (사용 기록 + 선택 평가), 결과 이름 목록, 진행 중인 평가 실행. compare: 비교할 결과 이름
+    rejudge: 지금 정답으로 다시 판정 (기본은 실행 당시 판정) · common: 비교 결과와 공통 요청만"""
+    params = {k: v for k, v in (("batch", batch), ("compare", compare),
+                                ("rejudge", "1" if rejudge else None), ("common", "1" if common else None)) if v}
     return _http("GET", "/skills", params=params or None)
 
 
-def get_skill_evals(batch=None, skill=None, only="failed"):
-    """GET /skills/evals — 평가 요청별 결과 (기본: 틀린 적 있는 요청만)"""
-    params = {k: v for k, v in (("batch", batch), ("skill", skill), ("only", only)) if v}
+def get_skill_evals(batch=None, skill=None, only="failed", rejudge=False):
+    """GET /skills/evals — 평가 요청별 결과 (기본: 틀린 적 있는 요청만, 실행 당시 판정)"""
+    params = {k: v for k, v in (("batch", batch), ("skill", skill), ("only", only),
+                                ("rejudge", "1" if rejudge else None)) if v}
     return _http("GET", "/skills/evals", params=params)["cases"]
 
 

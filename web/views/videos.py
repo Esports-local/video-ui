@@ -8,24 +8,23 @@ from django.views.decorators.http import require_POST
 
 from .. import api_client as api
 from ..api_client import ApiError
-from .common import _error, GAME_STATUS_LABELS, ROLE_LABELS, GAME_TABS, stage_label, stage_note, LINE_FILTERS, GENRES, _genre, _genre_defs, GENRE_FORMS, DEFAULT_UPLOAD_GENRE
-from .lines import _diff, _filter_lines
+from .common import _error, GAME_STATUS_LABELS, ROLE_LABELS, GAME_TABS, OLD_TABS, stage_label, stage_note, _genre, _genre_defs, genre_list, upload_default
 from .cuts import _cut_source, _cuts_context
 from .shorts import _shorts_context, _short_segments, _make_context
 from .characters import _characters_context
 
 
 def game_new(request):
-    """영상 올리기. 장르마다 탭(?genre=)이 따로 있고, 탭마다 받는 정보(GENRE_FORMS)와 분석 단계(api 장르 정의)가 다르다.
+    """영상 올리기. 장르마다 탭(?genre=)이 따로 있고, 탭마다 받는 정보(장르 정의 form)와 분석 단계가 다르다.
     폼에는 고른 탭의 칸만 있어서 다른 장르 정보가 같이 가지 않는다."""
     try:
         genre_defs = _genre_defs()
     except ApiError as e:
         return _error(request, e)
-    genre = request.POST.get("genre") or request.GET.get("genre") or DEFAULT_UPLOAD_GENRE
+    genre = request.POST.get("genre") or request.GET.get("genre") or upload_default(genre_defs)
     if genre not in genre_defs:
-        genre = DEFAULT_UPLOAD_GENRE if DEFAULT_UPLOAD_GENRE in genre_defs else next(iter(genre_defs))
-    spec = GENRE_FORMS.get(genre, {"fields": [], "note": ""})
+        genre = upload_default(genre_defs)
+    spec = genre_defs[genre].get("form") or {"fields": [], "note": ""}
     error = None
     if request.method == "POST":
         f = request.POST
@@ -75,7 +74,7 @@ def games(request):
     for g in items:
         _genre(g)
     pick = request.GET.get("genre", "")
-    chips = [("", "전체", len(items))] + [(k, label, n) for k, label, _ in GENRES
+    chips = [("", "전체", len(items))] + [(k, label, n) for k, label, _ in genre_list()
                                           if (n := sum(1 for g in items if g["genre"] == k))]
     if pick:
         items = [g for g in items if g["genre"] == pick]
@@ -139,9 +138,9 @@ SPEAKER_SOURCES = {"human": "사람", "voice": "목소리", "face": "얼굴"}
 
 
 def _voice_context(game_id, all_lines, game):
-    """드라마 대사 검수: 말한 사람 고르기 목록(출연진)과 목소리 묶음 칸.
-    묶음마다 대사 수·이름(목소리 단계가 붙인 이름 또는 모름)·긴 대사 3줄(소리 듣기). 묶음 이름은 대표 대사(가장 긴 줄)에
-    말한 사람을 정해 저장하고 "목소리 다시 정리"(9번 voice, 지문은 다시 안 뽑아 몇 초)로 묶음 전체에 퍼뜨린다."""
+    """드라마 검수 탭: 말한 사람 고르기 목록(출연진)과 목소리 묶음 (묶음마다 대사 수·이름(목소리 단계가 붙인 이름 또는 모름)).
+    묶음 이름은 고른 컷 칸에서 그 컷의 묶음 대사에 말한 사람을 저장하고 "목소리 다시 정리"(9번 voice, 지문은 다시 안 뽑아 몇 초)로
+    묶음 전체에 퍼뜨린다. 이름이 붙은 비율(voice_stats)은 위 요약 줄에."""
     try:
         cast = [c for c in (api.get_game_characters(game_id).get("cast") or []) if c.get("char_id")]
     except ApiError:
@@ -167,8 +166,31 @@ def _voice_context(game_id, all_lines, game):
         g["samples"] = sorted(g["lines"], key=lambda ln: -(ln["end_sec"] - ln["start_sec"]))[:3]
         out.append(g)
     voice_done = any(s["stage"] == "voice" and s["status"] == "done" for s in game["stages"])
-    return {"cast_options": [(c["char_id"], f"{names[c['char_id']]} ({c.get('actor')})") for c in cast],
+    # 이름이 붙은 비율 (정확도 아님). analyzer scripts/voice_stats.py 와 같은 값
+    named = [ln for ln in all_lines if ln["speaker_label"]]
+    by_source = {label: sum(1 for ln in named if ln["speaker_source_label"] == label) for label in SPEAKER_SOURCES.values()}
+    voice_stats = {"groups": len(out), "named_groups": sum(1 for g in out if g["name"]), "lines": len(all_lines),
+                   "named_lines": len(named), "by_source": [(k, n) for k, n in by_source.items() if n]}
+    return {"voice_stats": voice_stats, "cast_options": [(c["char_id"], f"{names[c['char_id']]} ({c.get('actor')})") for c in cast],
             "voice_groups": out, "voice_done": voice_done, "voice_unknown": sum(1 for g in out if not g["name"])}
+
+
+def _review_context(game_id, game):
+    """검수 탭: 컷(장면 전환) + 대사를 한 화면에서. 컷을 고르면 그 컷 구간의 대사만 보이고, 컷 · 대사 모두 통과 · 불통 (12-04).
+    컷이 없으면(segments 안 돌림) 영상 전체를 한 컷으로, 대사가 없으면(asr 안 돌림) 컷만."""
+    done = {s["stage"] for s in game["stages"] if s["status"] == "done"}
+    seg, reviews = {"segments": [], "transitions": []}, None
+    if "segments" in done:
+        reviews = api.get_cut_reviews(game_id)  # 원래 전환(transitions) + 검수
+        seg = _cut_source(api.get_game_analysis(game_id), reviews.get("transitions"))
+    all_lines = api.get_game_lines(game_id) if "asr" in done else []
+    voice = _voice_context(game_id, all_lines, game) if game.get("genre") == "drama" and all_lines else {}
+    ctx = _cuts_context(game, seg, reviews, lines=all_lines, cast=voice.get("cast_options"))
+    ctx.update(voice)
+    if voice:  # 고른 컷 칸의 "이 컷의 목소리": 묶음마다 이름 · 정한 사람 · 영상 전체 대사 수 (12-04, 아래 묶음 상자는 뺌)
+        ctx["cuts"]["groups"] = {str(g["id"]): {"name": g["name"], "speaker": g["speaker"], "size": g["size"]} for g in voice["voice_groups"]}
+        ctx["cuts"]["voice_done"] = voice["voice_done"]
+    return ctx
 
 
 def _roster(match):
@@ -183,10 +205,17 @@ def _roster(match):
             rows.append({"role": label, "blue": blue, "red": red})
     return rows
 def _game_tabs(game):
-    """이 영상 장르에 맞는 탭 [(탭, 이름)]."""
+    """이 영상 장르에 맞는 탭 [(탭, 이름)]: 장르 정의 tabs 중 필요한 단계가 있는 것 (정의를 못 받으면 단계로만)."""
     have = {s["stage"] for s in game["stages"]}
+    try:
+        allowed = (_genre_defs().get(game.get("genre") or "lol") or {}).get("tabs")
+    except ApiError:
+        allowed = None
+    if allowed is not None:  # 예전 장르 정의(cuts · lines)도 검수 탭으로
+        allowed = {OLD_TABS.get(k, k) for k in allowed}
     return [(k, label) for k, label, need in GAME_TABS
-            if need is None or (need in have if isinstance(need, str) else bool(have & set(need)))]
+            if (allowed is None or k in allowed)
+            and (need is None or (need in have if isinstance(need, str) else bool(have & set(need))))]
 
 
 def game_detail(request, game_id):
@@ -196,6 +225,7 @@ def game_detail(request, game_id):
         return _error(request, e)
     tabs = _game_tabs(game)
     tab = request.GET.get("tab", "")
+    tab = OLD_TABS.get(tab, tab)
     if tab not in dict(tabs):
         tab = tabs[0][0]  # 장르의 첫 탭 (LoL 추천 장면, 드라마 등장인물)
     current = (game.get("progress") or {}).get("current_stage")  # api 단계 상태는 done·pending 뿐, 도는 단계는 progress 에
@@ -212,33 +242,15 @@ def game_detail(request, game_id):
     ctx = {"game": game, "tab": tab, "tabs": tabs, "roster": _roster(game["match"]),
            "status_label": GAME_STATUS_LABELS.get(game["analyze_status"], game["analyze_status"]),
            "running": game["analyze_status"] == "running", "msg": request.GET.get("msg"),
-           "run_stages": genre_def["run_stages"] if genre_def else [], "stages_done": sum(1 for s in game["stages"] if s["status"] == "done"),
+           "run_stages": genre_def["run_stages"] if genre_def else [],
+           "apply_labels": [stage_label(x, game["genre"]) for x in (genre_def or {}).get("apply_stages") or []], "stages_done": sum(1 for s in game["stages"] if s["status"] == "done"),
            "current_no": next((i for i, s in enumerate(game["stages"], 1) if s["status"] == "running"), None),
            "done_stages": {s["stage"] for s in game["stages"] if s["status"] == "done"}}
     if game["progress"]:
         game["progress"]["label"] = stage_label(game["progress"]["current_stage"], game["genre"]) if game["progress"]["current_stage"] else "준비 중"
     try:
-        if tab == "lines":
-            only = request.GET.get("only", "")
-            if only not in dict(LINE_FILTERS):
-                only = ""
-            all_lines = api.get_game_lines(game_id)
-            counts = {"all": len(all_lines),
-                      "reviewed": sum(1 for x in all_lines if (x["review"] or {}).get("reviewed")),
-                      "edited": sum(1 for x in all_lines if (x["review"] or {}).get("text"))}
-            lines = _filter_lines(all_lines, only)
-            for line in lines:
-                review = line["review"] or {}
-                line["reviewed"] = bool(review.get("reviewed"))
-                line["fixed"] = review.get("text")
-                if line["fixed"]:
-                    line["asr_html"], line["fixed_html"] = _diff(line["text"], line["fixed"])
-            ctx.update(lines=lines, only=only, counts=counts, line_filters=LINE_FILTERS)
-            if game.get("genre") == "drama":
-                ctx.update(_voice_context(game_id, all_lines, game))
-        elif tab == "cuts":
-            reviews = api.get_cut_reviews(game_id)  # 원래 전환(transitions) + 검수
-            ctx.update(_cuts_context(game, _cut_source(api.get_game_analysis(game_id), reviews.get("transitions")), reviews))
+        if tab == "review":
+            ctx.update(_review_context(game_id, game))
         elif tab == "shorts":
             ctx.update(_shorts_context(game_id, game, request.GET))
         elif tab == "make":
@@ -333,7 +345,7 @@ def landing(request):
         pass
     # 모자이크는 18칸: 영상이 적으면 돌려 쓴다
     tiles = [tiles[i % len(tiles)] for i in range(18)] if tiles else []
-    return render(request, "web/landing.html", {"tiles": tiles, "recent": recent, "genres": GENRES})
+    return render(request, "web/landing.html", {"tiles": tiles, "recent": recent, "genres": genre_list()})
 
 
 def intro(request):

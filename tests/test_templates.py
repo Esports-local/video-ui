@@ -1,5 +1,6 @@
 """템플릿 문법과 공통 필터. api 를 부르지 않는다 (CI 에서 api 없이 돈다)."""
 
+import json
 from pathlib import Path
 from unittest import mock
 
@@ -35,8 +36,11 @@ class FmtDurTest(SimpleTestCase):
         self.assertEqual(fmt.dur(None), "-")
 
 
-GENRE_DEFS = [{"key": "lol", "stages": ["header", "asr", "evaluate"], "runnable": ["header", "asr"], "default": ["header", "asr"]},
-              {"key": "drama", "stages": ["preprocess", "segments", "asr", "characters"],
+# 장르 정의: analyzer pipeline/genres.py export() 를 옮긴 tests/fixtures/genres.json (이름·업로드 칸·단계 설명·탭·컷 반영 단계)
+# 에 테스트용 단계 목록을 덮어쓴다
+_FIX = {g["key"]: g for g in json.loads((Path(__file__).parent / "fixtures" / "genres.json").read_text(encoding="utf-8"))["genres"]}
+GENRE_DEFS = [{**_FIX["lol"], "stages": ["header", "asr", "evaluate"], "runnable": ["header", "asr"], "default": ["header", "asr"]},
+              {**_FIX["drama"], "stages": ["preprocess", "segments", "asr", "characters"],
                "runnable": ["preprocess", "segments", "asr", "characters"], "default": ["preprocess", "segments", "asr", "characters"]}]
 
 
@@ -107,7 +111,7 @@ class GenreTabsTest(SimpleTestCase):
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.get_game_characters", return_value=FACES):
             r = self.client.get("/videos/2/")
-        self.assertEqual([k for k, _ in r.context["tabs"]], ["characters", "cuts", "lines", "json"])
+        self.assertEqual([k for k, _ in r.context["tabs"]], ["characters", "review", "json"])
         self.assertEqual(r.context["tab"], "characters")  # 첫 탭
         self.assertContains(r, "주인공")
         self.assertEqual([f["id"] for f in r.context["faces"]], ["char-1", "char-10"])  # 맞춘 얼굴만, 많이 나온 순
@@ -125,18 +129,25 @@ class GenreTabsTest(SimpleTestCase):
         self.assertContains(r, "3.1.0")  # analyzer.json 통째로
 
     def test_drama_cuts_tab_and_apply(self, _):
-        """드라마도 컷 검수 탭이 있고, 숏폼에 반영은 highlights 를 다시 돌린다 (LoL 은 context · shorts)."""
+        """드라마도 검수 탭에 컷이 있고, 숏폼에 반영은 highlights 를 다시 돌린다 (LoL 은 context · shorts).
+        예전 ?tab=cuts 주소는 검수 탭으로, 대사는 컷 구간 판단용으로 스크립트 재료에 같이 들어간다."""
         analysis = {"header": {"transitions": [{"id": 1, "start_sec": 5.0, "end_sec": 5.0, "kind": "cut", "black": True,
                                                 "before": {"start_sec": 0.0, "end_sec": 5.0, "kind": None},
                                                 "after": {"start_sec": 5.0, "end_sec": 9.0, "kind": None}}]}}
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.get_game_analysis", return_value=analysis), \
-             mock.patch("web.views.api.get_cut_reviews", return_value={"reviews": [], "added": []}):
+             mock.patch("web.views.api.get_cut_reviews", return_value={"reviews": [], "added": []}), \
+             mock.patch("web.views.api.get_game_lines", return_value=[
+                 {"id": 7, "start_sec": 6.0, "end_sec": 7.5, "text": "안녕", "review": {"reviewed": True, "text": None}}]), \
+             mock.patch("web.views.api.get_game_characters", return_value={"cast": [], "faces": []}):
             r = self.client.get("/videos/2/?tab=cuts")
-        self.assertEqual(r.context["tab"], "cuts")
+        self.assertEqual(r.context["tab"], "review")
+        self.assertEqual(r.context["cuts"]["lines"][0]["verdict"], "pass")  # 예전 O 는 통과
+        self.assertEqual(r.context["line_summary"], {"total": 1, "pass": 1, "fail": 0, "fixed": 0})
         self.assertTrue(r.context["cuts"]["transitions"][0]["black"])
         self.assertEqual(r.context["cuts"]["segments"][1]["transition_in"], 1)
         self.assertContains(r, 'id="cut-apply"')
+        self.assertNotContains(r, "검수 탭 (12-04")  # 여러 줄 주석이 화면에 나오지 않음
         with mock.patch("web.views.api.get_game", return_value=DRAMA_GAME), \
              mock.patch("web.views.api.analyze_game", return_value={"id": 2}) as run:
             self.client.post("/videos/2/cuts/apply/")
@@ -149,7 +160,8 @@ class GenreTabsTest(SimpleTestCase):
         self.assertEqual(r["Location"], "/videos/2/cuts/3/review/?x=1")
 
     def test_drama_lines_voice_groups(self, _):
-        """드라마 대사 검수: 말한 사람(근거) · 고르기 목록 · 목소리 묶음 칸 (이름 모름 묶음 표시, 묶음 대표 대사에 이름 정하기)."""
+        """드라마 검수 탭: 고른 컷 칸의 "이 컷의 목소리" 재료(묶음 이름 · 정한 사람 · 대사 수), 출연진 고르기 목록,
+        목소리 다시 정리 버튼, 위 요약 줄의 이름 붙은 비율. 아래 묶음 상자는 12-04 뺐다."""
         game = {**DRAMA_GAME, "video_url": "http://a/v.mp4", "stages": DRAMA_GAME["stages"] + [{"stage": "voice", "status": "done", "elapsed_sec": 3}]}
         who = {"id": "char-1", "role": "이가경 / 금서희", "actor": "김유정"}
         lines = [{"id": 1, "start_sec": 1.0, "end_sec": 4.0, "text": "안녕", "review": None,
@@ -160,17 +172,34 @@ class GenreTabsTest(SimpleTestCase):
                           {"id": 4, "char_id": "char-7", "role": "스즈키", "actor": "김도현"}], "faces": []}
         with mock.patch("web.views.api.get_game", return_value=game), \
              mock.patch("web.views.api.get_game_lines", return_value=lines), \
-             mock.patch("web.views.api.get_game_characters", return_value=chars):
-            r = self.client.get("/videos/2/?tab=lines")
-        self.assertEqual([(g["id"], g["name"], g["size"]) for g in r.context["voice_groups"]], [(1, "이가경", 1), (2, None, 1)])
-        self.assertEqual(r.context["voice_unknown"], 1)
+             mock.patch("web.views.api.get_game_characters", return_value=chars), \
+             mock.patch("web.views.api.get_cut_reviews", return_value={"transitions": [], "reviews": [], "added": []}), \
+             mock.patch("web.views.api.get_game_analysis", return_value={"header": {}}):
+            r = self.client.get("/videos/2/?tab=lines")  # 예전 주소 → 검수 탭
+        data = r.context["cuts"]
+        self.assertEqual(data["groups"], {"1": {"name": "이가경", "speaker": "char-1", "size": 1},
+                                          "2": {"name": None, "speaker": None, "size": 1}})
+        self.assertEqual(data["cast"][1], ["char-7", "스즈키 (김도현)"])
+        self.assertEqual(data["lines"][0]["speaker"], "이가경")
+        self.assertContains(r, 'id="cut-sel-voices"')
         self.assertContains(r, "목소리 다시 정리")
-        self.assertContains(r, 'data-voice-play="5.0~6.0"')
-        self.assertContains(r, '<option value="char-7">스즈키 (김도현)</option>')
+        self.assertContains(r, "목소리 묶음 1/2 · 이름 붙은 대사 1/2")
+        self.assertNotContains(r, 'id="voice-groups"')
         with mock.patch("web.views.api.review_line") as rv:
-            res = self.client.post("/videos/2/lines/2/review/", {"action": "speaker", "speaker": "char-7", "back": "voice"})
+            res = self.client.post("/videos/2/lines/2/review/", {"action": "speaker", "speaker": "char-7"})
         rv.assert_called_once_with(2, 2, speaker="char-7")
-        self.assertTrue(res["Location"].endswith("#voice-groups"))
+        self.assertIn("tab=review", res["Location"])
+
+    def test_line_verdict_json(self, _):
+        """검수 탭 스크립트: 대사 통과·불통을 JSON 으로 저장 (Accept: application/json), 오류도 JSON."""
+        review = {"id": 3, "text": "안녕", "review": {"text": None, "reviewed": True, "verdict": "fail", "speaker": None}}
+        with mock.patch("web.views.api.review_line", return_value=review) as rv:
+            r = self.client.post("/videos/2/lines/3/review/", {"action": "verdict", "verdict": "fail"}, HTTP_ACCEPT="application/json")
+        rv.assert_called_once_with(2, 3, verdict="fail")
+        self.assertEqual(r.json()["review"]["verdict"], "fail")
+        with mock.patch("web.views.api.review_line", side_effect=ApiError("대사를 찾을 수 없습니다", 404)):
+            r = self.client.post("/videos/2/lines/9/review/", {"action": "verdict", "verdict": ""}, HTTP_ACCEPT="application/json")
+        self.assertEqual((r.status_code, r.json()["error"]), (404, "대사를 찾을 수 없습니다"))
 
     def test_old_characters_url_redirects(self, _):
         r = self.client.get("/videos/2/characters/")
@@ -199,15 +228,16 @@ class CardNextTest(SimpleTestCase):
         self.assertEqual(self.card([("preprocess", "done"), ("asr", "done"), ("characters", "done")], [done_line]), "등장인물 확인")
 
 
+@mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
 class StageLabelTest(SimpleTestCase):
-    def test_header_label_per_genre(self):
+    def test_header_label_per_genre(self, _):
         from web import views
         self.assertEqual(views.stage_label("header", "lol"), "경기 정보")
         self.assertEqual(views.stage_label("header", "drama"), "작품·출연진")
         self.assertEqual(views.stage_label("asr", "drama"), "받아쓰기")
-        drama = views._run_stages({"key": "drama", "runnable": ["header", "asr"], "default": ["header"]})
+        drama = views._run_stages({**_FIX["drama"], "runnable": ["header", "asr"], "default": ["header"]})
         self.assertEqual(drama[0], ("header", "작품·출연진 (TMDB, 작품 이름이 있을 때)", True))
-        self.assertIn("op.gg", views._run_stages({"key": "lol", "runnable": ["header"], "default": []})[0][1])
+        self.assertIn("op.gg", views._run_stages({**_FIX["lol"], "runnable": ["header"], "default": []})[0][1])
 
 
 @mock.patch("web.views.api.list_genres", return_value=GENRE_DEFS)
@@ -225,10 +255,11 @@ class DramaHighlightsTabTest(SimpleTestCase):
         with mock.patch("web.views.api.get_game", return_value=game), \
              mock.patch("web.views.api.get_game_events", return_value=body):
             r = self.client.get("/videos/2/?tab=shorts")
-        self.assertEqual([k for k, _ in r.context["tabs"]], ["shorts", "make", "characters", "cuts", "lines", "json"])
+        self.assertEqual([k for k, _ in r.context["tabs"]], ["shorts", "make", "characters", "review", "json"])
         self.assertEqual(r.context["scenes"][0]["meta"], "이가경 · 김태웅 외 1명")
         self.assertContains(r, "가경의 거짓말")
         self.assertNotContains(r, "경기 -")
+        self.assertNotContains(r, "하이라이트 길이")  # 1·3·5분 고르기는 12-04 뺐다
 
     def test_empty_message(self, _):
         game = {**DRAMA_GAME, "stages": DRAMA_GAME["stages"] + [{"stage": "highlights", "status": "pending", "elapsed_sec": None}]}
@@ -265,10 +296,38 @@ class MakeShortsTabTest(SimpleTestCase):
         self.assertNotContains(r, "인물로 만들기")  # 등장인물 분석 전이면 숨김
         self.assertContains(r, 'name="scene" value="10.0~40.0|"')
         self.assertNotContains(r, "대사 자막")  # 드라마도 자막 없음 (12-01 뺌)
-        self.assertNotContains(r, "조건으로 만들기")  # LoL 만
+        self.assertNotContains(r, "조건으로 고르기")  # LoL 만
+        self.assertContains(r, "장면 검색")  # 두 장르 공통 (18번)
         self.assertEqual((gs.call_count, r.context["shorts_pending"]), (0, True))  # 페이지는 17번을 부르지 않음 (화면이 따로 물음)
         self.assertNotContains(r, 'http-equiv="refresh"')  # 렌더 중이어도 새로고침하지 않음
         self.assertContains(r, 'data-short="7" data-status="rendering"')
+
+    def test_scene_search(self, _):
+        """장면 검색: ?q= → 18번, 찾은 조건 · 장면 체크 목록 → 고른 장면은 clip 으로 15번."""
+        res = {"text": "가경이 걷는 장면", "total": 138, "llm_calls": 1, "note": None, "dropped": ["인물 없는사람"],
+               "conditions": {"people": [{"name": "이가경", "role": None}], "action": "walk", "tags": ["tension"], "group": None,
+                              "rest": None, "title": "가경 걷기"},
+               "scenes": [{"id": "drama-cut-002", "start": 6.2, "end": 15.1, "people": [{"name": "이가경", "role": "on_screen"}],
+                           "action": "walk", "tags": ["tension"], "group": None, "text": "이가경이 걷는다",
+                           "source": {"kind": "cut", "id": "cut-002"}, "matched_by": "conditions"}]}
+        with mock.patch("web.views.api.get_game", return_value=self.game()), \
+             mock.patch("web.views.api.get_game_events", return_value=SCENES), \
+             mock.patch("web.views.api.list_game_shorts", return_value=[]), \
+             mock.patch("web.views.api.get_game_characters", side_effect=ApiError("없음", 404)), \
+             mock.patch("web.views.api.search_scenes", return_value=res) as ss:
+            r = self.client.get("/videos/2/?tab=make&q=가경이 걷는 장면")
+            self.assertEqual(ss.call_args.args, (2, "가경이 걷는 장면"))
+            self.assertContains(r, 'name="clip" value="|6.2~15.1|" checked')
+            self.assertContains(r, "이가경 (화면)")  # 값 이름은 장르 정의 scene_labels
+            self.assertContains(r, "걷기 · 긴장")
+            self.assertContains(r, "인물 없는사람")
+            self.assertContains(r, 'value="가경 걷기"')
+            ss.side_effect = ApiError("LLM 호출 실패", 502)
+            self.assertContains(self.client.get("/videos/2/?tab=make&q=x"), "검색하지 못했어요: LLM 호출 실패")
+        with mock.patch("web.views.api.create_short") as cs:
+            self.client.post("/videos/2/action/", {"action": "short", "clip": ["|6.2~15.1|", "3|20.0~30.0|", "4|20.0~34.0|"], "title": "t"})
+        # 겹치는 클립(같은 한타)은 이어서 한 번만
+        self.assertEqual(cs.call_args.args[1:], ([{"start_sec": 6.2, "end_sec": 15.1}, {"start_sec": 20.0, "end_sec": 34.0}], "t", [3, 4]))
 
     def test_drama_people_short(self, _):
         """인물로 만들기: 가장 오래 나온 인물이 기본, ?who= 로 바꾸고, 고른 구간을 clip 으로 보낸다."""
@@ -324,3 +383,39 @@ class ShortRemoveTest(SimpleTestCase):
         with mock.patch("web.views.api.remove_short", side_effect=ApiError("숏폼을 찾을 수 없습니다", 404)):
             self.assertEqual(self.client.post("/shorts/9/remove/").status_code, 404)
         self.assertEqual(self.client.get("/shorts/7/remove/").status_code, 405)
+
+
+class SkillsPageTest(SimpleTestCase):
+    """스킬 화면: 결과 이름 옆 날짜·실행 수, 지금 정답으로 다시 판정·공통 요청만 토글 (12-04)."""
+
+    DATA = {"batch": "baseline-sonnet", "compare": "after-2-sonnet", "rejudge": False, "common": True, "days": 30,
+            "batches": [{"batch": "baseline-sonnet", "runs": 90, "first_ran_at": "2026-11-16T23:32:38+00:00",
+                         "last_ran_at": "2026-11-17T23:57:08+00:00"},
+                        {"batch": "after-2-sonnet", "runs": 106, "first_ran_at": "2026-11-22T17:36:30+00:00",
+                         "last_ran_at": "2026-11-22T17:41:15+00:00"}],
+            "totals": {"eval_runs": 90, "correct": 72, "miss": 18, "wrong": 0, "accuracy": 0.8, "models": ["sonnet"],
+                       "usage_calls": 0},
+            "skills": [{"skill": "esports-dev:add-endpoint", "usage": None, "compare": None,
+                        "eval": {"runs": 12, "should": 12, "picked": 5, "hit": 4, "precision": 0.8, "recall": 0.3333,
+                                 "miss": 8, "wrong": 1}},
+                       {"skill": "esports-dev:docs-sync", "usage": None, "compare": None, "eval": None}],
+            "job": None, "runner": {}}
+
+    def get(self, url):
+        with mock.patch("web.views.api.get_skills", return_value=self.DATA) as get_skills, \
+             mock.patch("web.views.api.list_improve_tries", return_value=[]), \
+             mock.patch("web.views.api.list_fixes", return_value=[]), \
+             mock.patch("web.views.api.get_skill_evals", return_value=[]), \
+             mock.patch("web.views.api.list_eval_jobs", return_value=[]), \
+             mock.patch("web.views.api.list_eval_cases", return_value=[]):
+            return self.client.get(url), get_skills
+
+    def test_batch_dates_and_toggles(self):
+        r, get_skills = self.get("/skills/?batch=baseline-sonnet&compare=after-2-sonnet&common=1&rejudge=1")
+        get_skills.assert_called_once_with("baseline-sonnet", "after-2-sonnet", rejudge=True, common=True)
+        self.assertContains(r, "baseline-sonnet · 11-16~11-17 · 90번")
+        self.assertContains(r, "after-2-sonnet · 11-22 · 106번")
+        self.assertContains(r, "지금 정답으로 다시 판정")
+        self.assertContains(r, "공통 요청만")
+        self.assertEqual([s["name"] for s in r.context["data"]["skills"]], ["add-endpoint"])  # 지운 스킬은 숨김
+        self.assertNotContains(r, 'value="baseline">')  # 새 평가는 고정 결과(baseline)에 붙이지 않는다

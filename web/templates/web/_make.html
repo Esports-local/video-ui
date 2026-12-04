@@ -1,7 +1,8 @@
 {# 영상 상세 숏폼 만들기 ?tab=make 탭 (game.html 이 include) #}
 {% load fmt %}
   {% if events is None %}
-  <p class="empty">추천 장면이 아직 없어요. 먼저 <b>추천 장면</b> 단계를 실행하면 여기서 장면을 골라 세로 숏폼을 만들 수 있어요.</p>
+  <p class="empty">추천 장면이 아직 없어요. 먼저 <b>추천 장면</b> 단계를 실행하면 여기서 장면을 골라 세로 숏폼을 만들 수 있어요. 아래 장면 검색은 지금도 돼요.</p>
+  {% include "web/_scene_search.html" with no_preview=True %}
   {% else %}
   <form method="post" action="{% url 'game_action' game.id %}" class="mk-grid" id="mk">
     {% csrf_token %}
@@ -65,13 +66,12 @@
       </div>
     </section>
   </form>
+  {% include "web/_scene_search.html" %}
   {% if not drama %}
-  <details class="card mk-cond"{% if short_q or short_filters.killer or short_filters.type or short_filters.team or short_filters.tag %} open{% endif %}>
-    <summary><b>조건으로 만들기</b> <span class="dim small">킬한 선수·종류·팀·태그나 요청 글로 이벤트 클립을 골라 이어 붙여요</span></summary>
+  <details class="card mk-cond"{% if short_filters.killer or short_filters.type or short_filters.team or short_filters.tag %} open{% endif %}>
+    <summary><b>조건으로 고르기</b> <span class="dim small">킬한 선수·종류·팀·태그로 이벤트 클립을 골라 이어 붙여요 (리플레이 붙이기)</span></summary>
     <form method="get" class="field-grid short-filter">
       <input type="hidden" name="tab" value="make">
-      <label class="wide">요청 <input type="text" name="q" value="{{ short_q }}" maxlength="200" placeholder="예: 룰러 킬 모음, 한화생명 퍼스트 블러드 (LLM 이 아래 조건을 채워요)"></label>
-      {% if short_query %}<p class="small wide-note">{% if short_query.error %}<span class="side-red">요청을 해석하지 못했어요: {{ short_query.error }}</span>{% else %}<span class="dim">해석한 조건으로 골랐어요. 아래에서 고칠 수 있어요.</span>{% if short_query.note %} <span class="side-red">{{ short_query.note }}</span>{% endif %}{% endif %}</p>{% endif %}
       <label>킬한 선수
         <select name="killer"><option value="">전체</option>{% for slot, label in killer_options %}<option value="{{ slot }}"{% if short_filters.killer == slot %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
       </label>

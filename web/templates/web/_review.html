@@ -1,0 +1,102 @@
+{% load static fmt %}
+{% comment %}검수 탭 (12-04: 컷 검수 · 대사 검수를 합침). 플레이어 + 타임라인 + 고른 컷 하나.
+   컷을 고르면 그 컷 구간만 재생하고, 오른쪽에 그 컷의 통과·불통과 컷 안 대사(통과·불통 · 문장 고치기 · 말한 사람)만 보인다.
+   드라마는 그 컷에 나온 목소리 묶음마다 누구인지 고르고 "목소리 다시 정리"로 묶음 전체에 퍼뜨린다.
+   디졸브는 컷을 나누지 않는다. ← → 는 대사가 있는 컷만 (타임라인을 누르면 대사 없는 컷도 고를 수 있다).
+   보기 모드(기본)는 재생·이동만, 수정 모드에서만 저장한다 (cuts.js, 브라우저에 기억){% endcomment %}
+<div class="toolbar cut-summary">
+  <span class="mono">전환 {{ cut_count }}개 · 대사 {{ line_count }}줄</span>
+  <span class="cut-legend">{% for k, label, n in transition_kinds %}<span class="kchip is-{{ k }}">{{ label }} {{ n }}</span>{% endfor %}</span>
+  <span class="cut-legend">{% for k, label, n in cut_kinds %}<span class="kchip k-{{ k }}">{{ label }} {{ n }}</span>{% endfor %}</span>
+</div>
+<div class="toolbar cut-review-bar">
+  <button type="button" class="btn small ghost" id="cut-mode" aria-pressed="false" title="수정 모드에서만 검수·수정이 저장된다 (q)">수정 모드 켜기</button>
+  <span id="cut-review-summary" class="mono">컷 {{ cut_summary.pass|add:cut_summary.fail }}/{{ cut_summary.total }} · <span class="v-pass">통과 {{ cut_summary.pass }}</span> · <span class="v-fail">불통 {{ cut_summary.fail }}</span> · <span class="gold">고침 {{ cut_summary.fixed|default:0 }} · 추가 {{ cut_summary.added|default:0 }}</span></span>
+  <span id="line-review-summary" class="mono">대사 {{ line_summary.pass|add:line_summary.fail }}/{{ line_summary.total }} · <span class="v-pass">통과 {{ line_summary.pass }}</span> · <span class="v-fail">불통 {{ line_summary.fail }}</span> · <span class="gold">고침 {{ line_summary.fixed }}</span></span>
+  {% if voice_stats %}<span class="mono" id="voice-stats" title="이름이 붙은 비율이에요, 맞는지는 따로 확인해야 해요">목소리 묶음 {{ voice_stats.named_groups }}/{{ voice_stats.groups }} · 이름 붙은 대사 {{ voice_stats.named_lines }}/{{ voice_stats.lines }}</span>{% endif %}
+  <span class="tabs" id="cut-filter">
+    <button type="button" data-filter="" aria-pressed="true">전체</button>
+    <button type="button" data-filter="unchecked" aria-pressed="false">미검수</button>
+    <button type="button" data-filter="fail" aria-pressed="false">불통</button>
+    <button type="button" data-filter="fixed" aria-pressed="false">고친 것</button>
+  </span>
+  <span class="dim small">거르기는 ← → 로 옮겨 갈 컷을 고른다 (대사가 있는 컷만)</span>
+  <span class="dim small edit-only">고른 칸(컷 또는 대사, ↑ ↓): 1 통과 · 2 불통 · 0 지우기 (누르면 다음 칸으로) · e 문장 고치기 · 컷 시작 전환: m 재생 위치로 옮기기 · k 종류 바꾸기 · x 전환 아님 · d 지우기 · a 재생 위치에 전환 추가 · q 수정 모드 끄기</span>
+  <button type="button" class="btn small edit-only" id="cut-apply" title="고친 컷으로 {{ apply_labels|join:' · ' }} 단계를 다시 돌린다 (장르 정의 apply_stages)">숏폼에 반영</button>
+  {% csrf_token %}
+</div>
+{% if not cuts.video_url %}
+<p class="notice">원본 영상 이름을 몰라 재생할 수 없습니다. 타임라인만 보입니다 (<code>import_outputs --video</code>로 넣으면 재생됩니다).</p>
+{% endif %}
+<section class="cutstudio" id="cutstudio">
+  <div class="cut-stage">
+    {% if cuts.video_url %}<video id="cut-player" src="{{ cuts.video_url }}" preload="metadata" playsinline controls></video>{% endif %}
+    <div class="cut-controls">
+      <button type="button" class="btn small ghost" data-act="prev" title="이전 컷 (←)">◀ 컷</button>
+      <button type="button" class="btn small" data-act="toggle" title="재생·정지, 컷 끝에서 멈추지 않고 다음 컷으로 (스페이스)">재생</button>
+      <button type="button" class="btn small ghost" data-act="around" title="컷 시작 앞뒤 2초 재생 (Enter)">전환 앞뒤</button>
+      <button type="button" class="btn small ghost" data-act="next" title="다음 컷 (→)">컷 ▶</button>
+      <button type="button" class="btn small ghost mono" data-act="rate" title="배속 (s)">1×</button>
+      <button type="button" class="btn small ghost" data-act="mute" title="소리 켜고 끄기 (v)">소리 켬</button>
+      <span class="mono cut-clock" id="cut-clock">-</span>
+      <span class="cut-now" id="cut-now"></span>
+    </div>
+    <p class="dim small cut-keys">← → 컷 이동 · ↑ ↓ 칸 이동 · 스페이스 재생 · Enter 전환 앞뒤 재생 · s 배속 · v 소리 · F 타임라인을 고른 컷에 맞춰 확대 · , . 한 프레임 · q 수정 모드 켜고 끄기 · 타임라인 ⌘/Ctrl+휠 확대, 휠 이동</p>
+  </div>
+  <div class="cut-timeline">
+    <div class="cut-zoom">
+      <button type="button" class="btn small ghost" data-zoom="0">전체</button>
+      <button type="button" class="btn small ghost" data-zoom="120">2분</button>
+      <button type="button" class="btn small ghost" data-zoom="30">30초</button>
+      <button type="button" class="btn small ghost" data-zoom="fit" aria-pressed="false" title="고른 컷에 맞춰 확대, 재생하며 컷이 바뀌면 따라감 (F)">컷 확대</button>
+    </div>
+    <div class="tl" id="cut-tl" aria-label="장면 타임라인">
+      <div class="tl-ruler" id="cut-ruler"></div>
+      <div class="tl-track" id="cut-track"></div>
+      <div class="tl-playhead" id="cut-playhead"></div>
+    </div>
+  </div>
+  <aside class="cut-side">
+    <section class="cut-sel" id="cut-sel" aria-live="polite">
+      <h4 class="small">고른 컷 <span class="dim mono" id="cut-sel-pos"></span></h4>
+      <p class="dim small" id="cut-sel-empty">{% if line_count or cut_count %}← → 로 컷을 고르거나 타임라인을 누르세요.{% else %}검수할 컷과 대사가 없습니다.{% endif %}</p>
+      <div id="cut-sel-body" hidden>
+        <div class="cut-meta review-item" data-item="cut">
+          <strong class="mono" id="cut-sel-clock"></strong>
+          <span class="kchip" id="cut-sel-kind"></span>
+          <span class="kchip" id="cut-sel-black" hidden>검은 화면</span>
+          <span class="dim small" id="cut-sel-scene"></span>
+          <span class="kchip is-fixed cut-fix" id="cut-sel-fix" hidden></span>
+          <span class="cut-edit edit-only">
+            <button type="button" class="ebtn" data-edit="move" title="컷 시작을 지금 재생 위치로 옮기기 (m)">위치</button>
+            <button type="button" class="ebtn" data-edit="kind" title="컷 → 디졸브 → 와이프 (k)">종류</button>
+            <button type="button" class="ebtn" data-edit="remove" title="전환이 아님 (x, 지우기 d)">전환 아님</button>
+            <button type="button" class="ebtn" data-edit="clear" title="수정 되돌리기" hidden>되돌리기</button>
+          </span>
+          <span class="cut-verdict edit-only">
+            <button type="button" class="vbtn v-pass" data-verdict="pass" aria-pressed="false">통과</button>
+            <button type="button" class="vbtn v-fail" data-verdict="fail" aria-pressed="false">불통</button>
+          </span>
+        </div>
+        {% if cast_options %}
+        <section class="cut-voices">
+          <h4 class="small review-lines-head">이 컷의 목소리 <span class="dim">(누구인지 고르면 이 컷의 그 묶음 대사에 저장, "목소리 다시 정리"로 묶음 전체에)</span></h4>
+          <ol class="voice-rows" id="cut-sel-voices"></ol>
+          <form method="post" action="{% url 'game_action' game.id %}" class="edit-only">
+            {% csrf_token %}<input type="hidden" name="action" value="analyze"><input type="hidden" name="stages" value="voice">
+            <button class="btn small" title="정한 이름을 묶음 전체에 퍼뜨린다 (목소리 지문은 다시 뽑지 않아 금방 끝남)">목소리 다시 정리</button>
+          </form>
+        </section>
+        {% endif %}
+        <h4 class="small review-lines-head">이 컷의 대사 <span class="dim" id="cut-sel-lines-n"></span></h4>
+        <ol class="review-lines" id="cut-sel-lines"></ol>
+      </div>
+    </section>
+    <section class="cut-added-box">
+      <h4 class="small">사람이 추가한 전환 <span class="dim">(재생 위치에서 a)</span></h4>
+      <ol class="cut-added" id="cut-added-list"></ol>
+    </section>
+  </aside>
+</section>
+{{ cuts|json_script:"cuts-data" }}
+<script src="{% static_v 'web/cuts.js' %}" defer></script>

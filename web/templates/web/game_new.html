@@ -63,7 +63,7 @@
       <div class="checks">
         {% for key, label, on in genre.run_stages %}<label><input type="checkbox" name="stages" value="{{ key }}"{% if on %} checked{% endif %}> {{ label }}</label>{% endfor %}
       </div>
-      {% if genre.key == "lol" %}<p class="sec-note">17분 영상 기준 화면 OCR 약 12분, 받아쓰기 약 13분.</p>{% endif %}
+      {% if genre.form.time_note %}<p class="sec-note">{{ genre.form.time_note }}</p>{% endif %}
     </details>
     {% endif %}
 

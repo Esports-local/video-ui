@@ -663,8 +663,6 @@ details.more .dim { font-weight: 400; }
 .pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .pick-row { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: 12px; }
 .pick-row.is-sel { background: var(--sheet2); }
-.pick-row.is-off .pick-main { opacity: .55; }
-.pick-box { flex: none; width: 22px; height: 22px; margin: 0; cursor: pointer; }
 .pick-main { flex: 1; display: flex; gap: 12px; align-items: center; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; }
 .pick-thumb { position: relative; flex: none; width: 104px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #2A2C33; }
 .pick-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
@@ -859,3 +857,29 @@ a.genre { color: var(--ink); text-decoration: none; }
 .mk-cond { margin-top: 24px; }
 .mk-cond summary { cursor: pointer; padding: 4px 0 12px; }
 @media (max-width: 1100px) { .mk-grid { grid-template-columns: minmax(0, 1fr); } .mk-center { order: -1; } }
+
+/* 검수 탭 (12-04 컷 · 대사 합침): 고른 컷 구간, 대사 위치, 고른 컷 칸의 항목 */
+.tl-span { position: absolute; top: -8px; bottom: -8px; background: rgba(76, 147, 255, .14); box-shadow: inset 0 0 0 1px var(--blue); pointer-events: none; }
+.tl-line { position: absolute; bottom: -6px; height: 4px; background: var(--pencil); opacity: .6; pointer-events: none; }
+.tl-line.v-pass { background: var(--green); opacity: 1; }
+.tl-line.v-fail { background: var(--red); opacity: 1; }
+.review-item { border-radius: 8px; padding: 6px 8px; }
+.review-item.is-focus { box-shadow: 0 0 0 2px var(--blue); }
+.cut-meta.review-item { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cut-meta.is-pass, .review-line.is-pass { box-shadow: inset 3px 0 0 var(--green); }
+.cut-meta.is-fail, .review-line.is-fail { box-shadow: inset 3px 0 0 var(--red); }
+.cut-meta.is-focus.is-pass, .review-line.is-focus.is-pass { box-shadow: 0 0 0 2px var(--blue), inset 3px 0 0 var(--green); }
+.cut-meta.is-focus.is-fail, .review-line.is-focus.is-fail { box-shadow: 0 0 0 2px var(--blue), inset 3px 0 0 var(--red); }
+.review-lines-head { margin: 12px 0 4px; }
+.review-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.review-line { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: start; border-top: 1px solid var(--line); }
+.review-line .line-src { font-size: 13.5px; line-height: 1.6; margin: 0; }
+.review-line .review-verdict { grid-column: 2; display: flex; gap: 6px; }
+.review-line .edit-box textarea { width: 100%; font: inherit; font-size: 13px; }
+.review-line .edit-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 4px; }
+.voice-rows { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.voice-rows li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.voice-rows .is-unknown b { color: var(--red); }
+.voice-rows select { font-size: 12px; margin-left: auto; }
+.cut-controls [data-act="mute"].is-off { color: var(--red); border-color: var(--red); }
+.cut-zoom [data-zoom="fit"][aria-pressed="true"] { background: var(--ink); color: var(--sheet); }

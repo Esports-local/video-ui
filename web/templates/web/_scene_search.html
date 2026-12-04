@@ -1,0 +1,50 @@
+{# 숏폼 만들기 탭: 장면 검색 (두 장르, api 18번). _make.html 이 include. 문장 → 찾은 조건 → 장면 고르기 → 숏폼 #}
+{% load fmt %}
+  <details class="card mk-cond" id="scene-search"{% if search_q %} open{% endif %}>
+    <summary><b>장면 검색</b> <span class="dim small">원하는 장면을 문장으로 찾아 골라 이어 붙여요 (AI 가 문장을 조건으로 바꾸고, 장면은 분석 결과에서 찾아요)</span></summary>
+    <form method="get" class="field-grid short-filter">
+      <input type="hidden" name="tab" value="make">
+      <label class="wide">문장 <input type="text" name="q" value="{{ search_q }}" maxlength="200" required
+        placeholder="{% if drama %}예: 이가경이 걷는 장면, 둘이 화해하는 장면{% else %}예: 룰러 킬 모음, 두 번째 한타, 바론 장면{% endif %}"></label>
+      <button class="btn small">찾기</button>
+    </form>
+    {% if search_error %}<p class="small side-red">검색하지 못했어요: {{ search_error }}</p>{% endif %}
+    {% if search %}
+    <p class="small">
+      <span class="dim">찾은 조건</span>
+      {% for c in search_chips %}<span class="pill">{{ c }}</span>{% empty %}<span class="dim">없음</span>{% endfor %}
+      {% if search.dropped %}<span class="dim">· 영상에 없어 뺀 값: {{ search.dropped|join:", " }}</span>{% endif %}
+      <span class="dim">· {{ search.scenes|length }}/{{ search.total }}장면 · AI 호출 {{ search.llm_calls }}번</span>
+    </p>
+    {% if search.note %}<p class="small side-red">{{ search.note }}</p>{% endif %}
+    <form method="post" action="{% url 'game_action' game.id %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="short">
+      <table class="tbl small">
+        <thead><tr><th></th><th>구간</th><th>누가</th><th>무엇</th><th>설명·대사</th><th></th></tr></thead>
+        <tbody>
+          {% for s in search.scenes %}
+          <tr>
+            <td><input type="checkbox" name="clip" value="{{ s.event_id }}|{{ s.start }}~{{ s.end }}|" checked aria-label="{{ s.start|tc }} 장면 넣기"></td>
+            <td class="mono">{{ s.start|tc }}~{{ s.end|tc }}{% if s.source.game_time %} <span class="dim">경기 {{ s.source.game_time }}</span>{% endif %}</td>
+            <td>{{ s.who|default:"-" }}</td>
+            <td class="dim">{{ s.what|default:"-" }}{% if s.matched_by == "llm" %} · AI 고름{% endif %}</td>
+            <td class="dim">{{ s.text|truncatechars:70 }}</td>
+            <td>{% if preview_url and not no_preview %}<button type="button" class="btn small ghost" data-play="{{ s.start }}~{{ s.end }}">미리보기</button>{% endif %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="empty">맞는 장면이 없어요.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if search.scenes %}
+      <div class="scene-actions">
+        <span class="dim small">찾은 장면 합계 {{ search_total|dur }}</span>
+        <label class="sr-only" for="search-title">제목</label>
+        <input id="search-title" name="title" value="{{ search.conditions.title|default:search_q|truncatechars:30 }}" placeholder="제목" maxlength="30" class="title-input">
+        <button class="btn small">고른 장면으로 만들기</button>
+      </div>
+      {% endif %}
+    </form>
+    {% endif %}
+  </details>
