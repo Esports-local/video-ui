@@ -615,6 +615,7 @@
   }
 
   // 전환 하나 저장: fields 는 {verdict} · {fix} 중 보낼 것만. 먼저 그리고, 실패하면 되돌린다
+  // 컷 검수 저장. 저장했으면 true, 실패했으면 false
   async function save(i, fields) {
     const tr = trans[i];
     const keepAt = sel >= 0 ? cuts[sel].start + 0.01 : undefined;
@@ -635,7 +636,9 @@
       Object.assign(tr, prev);
       repaint(i, keepAt);
       nowLabel.textContent = `저장 실패: ${err.message}`;
+      return false;
     }
+    return true;
   }
 
   // 대사 하나 저장 (action: verdict · save · revert · speaker). 먼저 그리고, 실패하면 되돌린다
@@ -661,15 +664,23 @@
   }
 
   // 고른 항목(컷 또는 대사)에 통과·불통. 매기면 다음 항목, 마지막이면 다음 컷
-  function judgeFocused(verdict) {
+  // 저장을 기다리지 않고 바로 다음 칸으로 (빠르게 매기도록). 저장이 실패하면 그 칸으로 돌아온다 (12-04 코드 리뷰)
+  async function judgeFocused(verdict) {
     if (sel < 0) return;
     const its = items(cuts[sel]);
     const it = its[fi];
     if (!it) return;
-    if (it.kind === "cut") save(cuts[sel].tr, { verdict });
-    else saveLine(it.ln, { action: "verdict", verdict: verdict || "" }, { verdict });
-    if (!verdict) return;
-    if (fi < its.length - 1) { fi += 1; renderSel(); focusItem(); } else step(1);
+    const at = { sel, fi };
+    const saving = it.kind === "cut" ? save(cuts[sel].tr, { verdict })
+      : saveLine(it.ln, { action: "verdict", verdict: verdict || "" }, { verdict });
+    if (verdict) {
+      if (fi < its.length - 1) { fi += 1; renderSel(); focusItem(); } else step(1);
+    }
+    if (await saving) return;
+    const msg = nowLabel.textContent;  // "저장 실패: …" 를 남긴다
+    if (sel !== at.sel) select(at.sel, { move: false });
+    fi = at.fi; renderSel(); focusItem();
+    nowLabel.textContent = `${msg} · 그 칸으로 돌아왔습니다`;
   }
 
   function editFocused() {
