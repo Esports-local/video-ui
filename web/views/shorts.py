@@ -44,12 +44,6 @@ def _decorate(e):
     return e
 
 
-def _highlight_title(game):
-    m = game.get("match")
-    base = f"{m.get('tournament') or ''} {m.get('game') or 1}세트".strip() if m else game["title"]
-    return f"{base} 하이라이트"[:30]
-
-
 def _shorts_context(game_id, game, query):
     """추천 장면 탭: 경기 이벤트와 추천 장면 (14번). 원본 영상에서 장면 구간만 재생한다 (렌더 안 함)."""
     try:
