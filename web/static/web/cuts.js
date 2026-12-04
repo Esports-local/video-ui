@@ -261,7 +261,7 @@
       const res = await post(data.face_url.replace("/characters/0/", `/characters/${encodeURIComponent(id)}/`), castId ? { cast_id: castId } : {});
       const c = res.cast || {};
       f.cast_id = c.id; f.state = res.state; f.state_label = (data.face_states || {})[res.state] || res.state;
-      f.name = (c.role || "").split("/")[0].trim() || f.name;  // 다른 줄과 같은 모양 (배역 앞 칸)
+      f.name = (c.role || c.actor || "").split("/")[0].trim() || "모름";  // 다른 줄과 같은 모양 (배역 앞 칸, 없으면 배우 이름)
       nowLabel.textContent = `얼굴 ${id} 를 ${f.name}(으)로 정했습니다`;
     } catch (err) {
       nowLabel.textContent = `저장 실패: ${err.message}`;
@@ -639,6 +639,7 @@
   }
 
   // 대사 하나 저장 (action: verdict · save · revert · speaker). 먼저 그리고, 실패하면 되돌린다
+  // 저장했으면 true, 실패했으면 false (되돌리기 → 통과처럼 차례로 저장할 때 앞이 실패하면 멈춘다)
   async function saveLine(ln, fields, optimistic = {}) {
     const prev = { verdict: ln.verdict, fixed: ln.fixed, human_speaker: ln.human_speaker };
     Object.assign(ln, optimistic);
@@ -652,8 +653,11 @@
     } catch (err) {
       Object.assign(ln, prev);
       nowLabel.textContent = `저장 실패: ${err.message}`;
+      renderSel(); renderTimeline(); showLineSummary();
+      return false;
     }
     renderSel(); renderTimeline(); showLineSummary();
+    return true;
   }
 
   // 고른 항목(컷 또는 대사)에 통과·불통. 매기면 다음 항목, 마지막이면 다음 컷
@@ -685,8 +689,8 @@
     if (!ln || !text) return;
     editingLine = null;
     // 번역으로 보이는 대사를 그대로 두고 Enter: 고친 것이 아니라 통과만 (12-04 코드 리뷰). 고친 뒤 번역 문장으로 되돌렸으면 원래대로
-    if (translated(ln) && text === ln.subtitle) {
-      if (ln.fixed) await saveLine(ln, { action: "revert", asr_text: ln.text }, { fixed: null });  // 차례로 (응답이 서로 덮지 않게)
+    if (translated(ln) && text === ln.subtitle.trim()) {  // 자막 앞뒤 공백은 빼고 비교
+      if (ln.fixed && !(await saveLine(ln, { action: "revert", asr_text: ln.text }, { fixed: null }))) return;  // 차례로, 되돌리기가 실패하면 통과도 안 함
       return saveLine(ln, { action: "verdict", verdict: "pass" }, { verdict: "pass" });
     }
     saveLine(ln, { action: "save", text, check: "1" }, { fixed: text === ln.text ? null : text, verdict: "pass" });
