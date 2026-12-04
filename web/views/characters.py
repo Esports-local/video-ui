@@ -1,4 +1,5 @@
 """드라마 등장인물 탭 (?tab=characters, TMDB)."""
+from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.utils.http import urlencode
 from django.views.decorators.http import require_POST
@@ -41,9 +42,14 @@ def characters(request, game_id):
 
 @require_POST
 def character_fix(request, game_id, face_id):
-    """얼굴 하나의 배우를 맞아요(확정)·바꾸기(출연진에서 고르기)."""
+    """얼굴 하나의 배우를 맞아요(확정)·바꾸기(출연진에서 고르기). 검수 탭 스크립트(Accept: application/json)는 JSON 으로 받는다."""
+    wants_json = "application/json" in request.headers.get("Accept", "")
     try:
-        api.review_character(game_id, face_id, request.POST.get("cast_id") or None)
+        res = api.review_character(game_id, face_id, request.POST.get("cast_id") or None)
     except ApiError as e:
+        if wants_json:
+            return JsonResponse({"error": e.message}, status=e.status or 502)
         return redirect(f"/videos/{game_id}/?" + urlencode({"tab": "characters", "msg": e.message}))
+    if wants_json:
+        return JsonResponse(res)
     return redirect(f"/videos/{game_id}/?tab=characters")

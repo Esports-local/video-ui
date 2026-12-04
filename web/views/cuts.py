@@ -125,7 +125,7 @@ def _line_json(ln):
     review = ln.get("review") or {}
     s = ln.get("screen") or {}
     return {"id": ln["id"], "start_sec": ln["start_sec"], "end_sec": ln["end_sec"], "text": ln["text"],
-            "fixed": review.get("text"), "verdict": review.get("verdict") or ("pass" if review.get("reviewed") else None),
+            "fixed": review.get("text"), "language": ln.get("language"), "verdict": review.get("verdict") or ("pass" if review.get("reviewed") else None),
             "subtitle": ln.get("subtitle"), "speaker": ln.get("speaker_label"), "speaker_src": ln.get("speaker_source_label"),
             "human_speaker": review.get("speaker"), "group": s.get("voice_group"), "game_time": s.get("game_time")}
 

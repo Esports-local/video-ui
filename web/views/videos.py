@@ -11,7 +11,7 @@ from ..api_client import ApiError
 from .common import _error, GAME_STATUS_LABELS, ROLE_LABELS, GAME_TABS, OLD_TABS, stage_label, stage_note, _genre, _genre_defs, genre_list, upload_default
 from .cuts import _cut_source, _cuts_context
 from .shorts import _shorts_context, _short_segments, _make_context
-from .characters import _characters_context
+from .characters import _characters_context, CHARACTER_STATES
 
 
 def game_new(request):
@@ -142,9 +142,10 @@ def _voice_context(game_id, all_lines, game):
     묶음 이름은 고른 컷 칸에서 그 컷의 묶음 대사에 말한 사람을 저장하고 "목소리 다시 정리"(9번 voice, 지문은 다시 안 뽑아 몇 초)로
     묶음 전체에 퍼뜨린다. 이름이 붙은 비율(voice_stats)은 위 요약 줄에."""
     try:
-        cast = [c for c in (api.get_game_characters(game_id).get("cast") or []) if c.get("char_id")]
+        chars = api.get_game_characters(game_id)
     except ApiError:
-        cast = []
+        chars = {}
+    cast = [c for c in (chars.get("cast") or []) if c.get("char_id")]
     names = {c["char_id"]: (c.get("role") or c.get("actor") or "").split("/")[0].strip() for c in cast}
     groups = {}
     for ln in all_lines:
@@ -172,7 +173,21 @@ def _voice_context(game_id, all_lines, game):
     voice_stats = {"groups": len(out), "named_groups": sum(1 for g in out if g["name"]), "lines": len(all_lines),
                    "named_lines": len(named), "by_source": [(k, n) for k, n in by_source.items() if n]}
     return {"voice_stats": voice_stats, "cast_options": [(c["char_id"], f"{names[c['char_id']]} ({c.get('actor')})") for c in cast],
-            "voice_groups": out, "voice_done": voice_done, "voice_unknown": sum(1 for g in out if not g["name"])}
+            "voice_groups": out, "voice_done": voice_done, "voice_unknown": sum(1 for g in out if not g["name"]),
+            "faces": _review_faces(chars.get("faces") or [], names), "cast_ids": {c["char_id"]: c["id"] for c in cast if c.get("id")}}
+
+
+def _review_faces(faces, names):
+    """검수 탭 "이 컷의 얼굴" 재료: 얼굴 묶음마다 지금 배우·상태와 장면별 얼굴 사진 (23번 faces · samples).
+    배우는 묶음 단위로 고친다 (24번, 묶음 전체가 바뀜)."""
+    out = []
+    for f in faces:
+        c = f.get("cast") or {}
+        out.append({"id": f["id"], "cast_id": c.get("id"), "name": names.get(c.get("char_id")) or c.get("role"),
+                    "state": f.get("state"), "state_label": CHARACTER_STATES.get(f.get("state"), f.get("state")),
+                    "thumb": f.get("thumb_url"),
+                    "samples": [{"t": s["t"], "thumb": s.get("thumb_url")} for s in f.get("samples") or [] if s.get("t") is not None]})
+    return out
 
 
 def _review_context(game_id, game):
@@ -187,9 +202,12 @@ def _review_context(game_id, game):
     voice = _voice_context(game_id, all_lines, game) if game.get("genre") == "drama" and all_lines else {}
     ctx = _cuts_context(game, seg, reviews, lines=all_lines, cast=voice.get("cast_options"))
     ctx.update(voice)
-    if voice:  # 고른 컷 칸의 "이 컷의 목소리": 묶음마다 이름 · 정한 사람 · 영상 전체 대사 수 (12-04, 아래 묶음 상자는 뺌)
+    if voice:  # 고른 컷 칸의 "이 컷의 얼굴" · "이 컷의 목소리" (12-04, 아래 묶음 상자는 뺌)
         ctx["cuts"]["groups"] = {str(g["id"]): {"name": g["name"], "speaker": g["speaker"], "size": g["size"]} for g in voice["voice_groups"]}
         ctx["cuts"]["voice_done"] = voice["voice_done"]
+        ctx["cuts"]["faces"] = voice["faces"]
+        ctx["cuts"]["cast_ids"] = voice["cast_ids"]
+        ctx["cuts"]["face_url"] = f"/videos/{game_id}/characters/0/"  # 0 자리에 얼굴 id
     return ctx
 
 

@@ -169,7 +169,10 @@ class GenreTabsTest(SimpleTestCase):
                  {"id": 2, "start_sec": 5.0, "end_sec": 6.0, "text": "はい", "subtitle": "네", "review": {"speaker": None},
                   "screen": {"speaker": None, "speaker_source": None, "voice_group": 2, "on_screen": []}}]
         chars = {"cast": [{"id": 3, "char_id": "char-1", "role": "이가경 / 금서희", "actor": "김유정"},
-                          {"id": 4, "char_id": "char-7", "role": "스즈키", "actor": "김도현"}], "faces": []}
+                          {"id": 4, "char_id": "char-7", "role": "스즈키", "actor": "김도현"}],
+                 "faces": [{"id": "char-1", "thumb_url": "http://m/best.jpg", "state": "check", "scene_count": 2,
+                            "cast": {"id": 3, "char_id": "char-1", "role": "이가경 / 금서희", "actor": "김유정"},
+                            "samples": [{"t": 2.0, "cut_id": "cut-001", "thumb_url": "http://m/2.0.jpg"}]}]}
         with mock.patch("web.views.api.get_game", return_value=game), \
              mock.patch("web.views.api.get_game_lines", return_value=lines), \
              mock.patch("web.views.api.get_game_characters", return_value=chars), \
@@ -181,6 +184,11 @@ class GenreTabsTest(SimpleTestCase):
                                           "2": {"name": None, "speaker": None, "size": 1}})
         self.assertEqual(data["cast"][1], ["char-7", "스즈키 (김도현)"])
         self.assertEqual(data["lines"][0]["speaker"], "이가경")
+        self.assertEqual(data["faces"], [{"id": "char-1", "cast_id": 3, "name": "이가경", "state": "check", "state_label": "확인 필요",
+                                          "thumb": "http://m/best.jpg", "samples": [{"t": 2.0, "thumb": "http://m/2.0.jpg"}]}])
+        self.assertEqual(data["cast_ids"], {"char-1": 3, "char-7": 4})
+        self.assertEqual(data["lines"][1]["language"], None)
+        self.assertContains(r, 'id="cut-sel-faces"')
         self.assertContains(r, 'id="cut-sel-voices"')
         self.assertContains(r, "목소리 다시 정리")
         self.assertContains(r, "목소리 묶음 1/2 · 이름 붙은 대사 1/2")
@@ -189,6 +197,14 @@ class GenreTabsTest(SimpleTestCase):
             res = self.client.post("/videos/2/lines/2/review/", {"action": "speaker", "speaker": "char-7"})
         rv.assert_called_once_with(2, 2, speaker="char-7")
         self.assertIn("tab=review", res["Location"])
+
+    def test_face_fix_json(self, _):
+        """검수 탭 "이 컷의 얼굴": 얼굴 묶음 배우 바꾸기를 JSON 으로 (24번)."""
+        res = {"id": "char-1", "state": "fixed", "cast": {"id": 4, "char_id": "char-7", "role": "스즈키", "actor": "김도현"}}
+        with mock.patch("web.views.api.review_character", return_value=res) as rc:
+            r = self.client.post("/videos/2/characters/char-1/", {"cast_id": "4"}, HTTP_ACCEPT="application/json")
+        rc.assert_called_once_with(2, "char-1", "4")
+        self.assertEqual(r.json()["state"], "fixed")
 
     def test_line_verdict_json(self, _):
         """검수 탭 스크립트: 대사 통과·불통을 JSON 으로 저장 (Accept: application/json), 오류도 JSON."""

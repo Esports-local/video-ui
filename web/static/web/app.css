@@ -765,3 +765,8 @@ a.genre { color: var(--ink); text-decoration: none; }
 .voice-rows select { font-size: 12px; margin-left: auto; }
 .cut-controls [data-act="mute"].is-off { color: var(--red); border-color: var(--red); }
 .cut-zoom [data-zoom="fit"][aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+.face-rows { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
+.face-rows li { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 13px; }
+.face-rows img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: var(--line); }
+.face-rows .is-check b { color: var(--amber); }
+.face-rows select { font-size: 12px; margin-left: auto; }

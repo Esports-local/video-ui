@@ -226,13 +226,58 @@
   }));
 
   // ------------------------------------------------------------ 고른 컷 칸
-  // 대사의 말한 사람 (보기만. 고르기는 "이 컷의 목소리"에서 묶음 단위로)
+  // 대사의 말한 사람: 지금 이름 · 근거 · 묶음, 수정 모드에서 이 대사만 고치기 (묶음 전체는 "이 컷의 목소리"에서)
   function speakerHtml(ln) {
     if (!cast.length) return "";
     const who = ln.human_speaker ? castName[ln.human_speaker] : ln.speaker;
     const src = ln.human_speaker ? "사람" : ln.speaker_src;
-    return `<div class="line-speaker dim small">${esc(who || "모름")}${src ? ` <span class="tag">${esc(src)}</span>` : ""}`
-      + `${ln.group != null ? ` · ${esc(ln.group)}` : ""}</div>`;
+    const opts = cast.map(([id, label]) => `<option value="${esc(id)}"${ln.human_speaker === id ? " selected" : ""}>${esc(label)}</option>`).join("");
+    return `<div class="line-speaker small"><span class="dim">말한 사람</span> <b>${esc(who || "모름")}</b>${src ? ` <span class="tag">${esc(src)}</span>` : ""}`
+      + `${ln.group != null ? ` <span class="dim">${esc(ln.group)}</span>` : ""}`
+      + ` <select class="edit-only" data-speaker="${ln.id}" aria-label="이 대사의 말한 사람 고치기"><option value="">${ln.human_speaker ? "정한 것 지우기" : "이 대사만 고치기"}</option>${opts}</select></div>`;
+  }
+
+  // 이 컷의 얼굴: 컷 안에서 찍힌 얼굴 묶음마다 사진 · 지금 배우 · 상태, 수정 모드에서 배우 바꾸기·맞음 (24번, 묶음 전체)
+  const faces = data.faces || [];
+  const castIds = data.cast_ids || {};
+  const faceList = selEl("faces");
+  function renderFaces(c) {
+    if (!faceList) return;
+    const rows = faces.map((f) => ({ f, s: f.samples.find((x) => x.t >= c.start && x.t < c.end) })).filter((x) => x.s);
+    if (!rows.length) { faceList.innerHTML = '<li class="dim small">이 컷에서 찾은 얼굴이 없습니다.</li>'; return; }
+    faceList.innerHTML = rows.map(({ f, s }) => {
+      const opts = cast.map(([id, label]) => `<option value="${esc(castIds[id])}"${f.cast_id === castIds[id] ? " selected" : ""}>${esc(label)}</option>`).join("");
+      return `<li class="is-${esc(f.state)}" data-face="${esc(f.id)}">${s.thumb || f.thumb ? `<img src="${esc(s.thumb || f.thumb)}" alt="" loading="lazy">` : ""}`
+        + ` <b>${esc(f.name || "모름")}</b> <span class="tag">${esc(f.state_label || f.state || "")}</span>`
+        + `${f.state !== "fixed" ? ` <button type="button" class="ebtn edit-only" data-face-ok="${esc(f.id)}" title="이 배우가 맞음 (확정)">맞음</button>` : ""}`
+        + ` <select class="edit-only" data-face-cast="${esc(f.id)}" aria-label="배우 바꾸기"><option value="">배우 바꾸기</option>${opts}</select></li>`;
+    }).join("");
+  }
+
+  async function saveFace(id, castId) {
+    const f = faces.find((x) => x.id === id);
+    if (!f) return;
+    try {
+      const res = await post(data.face_url.replace("/characters/0/", `/characters/${encodeURIComponent(id)}/`), castId ? { cast_id: castId } : {});
+      const c = res.cast || {};
+      f.cast_id = c.id; f.state = res.state; f.state_label = "고침";
+      f.name = castName[c.char_id] || c.role || f.name;
+      nowLabel.textContent = `얼굴 ${id} 를 ${f.name}(으)로 정했습니다`;
+    } catch (err) {
+      nowLabel.textContent = `저장 실패: ${err.message}`;
+    }
+    if (sel >= 0) renderFaces(cuts[sel]);
+  }
+
+  if (faceList) {
+    faceList.addEventListener("change", (e) => {
+      const s = e.target.closest("select[data-face-cast]");
+      if (s && editing && s.value) saveFace(s.dataset.faceCast, s.value);
+    });
+    faceList.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-face-ok]");
+      if (b && editing) saveFace(b.dataset.faceOk, null);
+    });
   }
 
   // 이 컷의 목소리: 컷 대사에 나온 묶음마다 이름 · 대사 수 · 누구인지 고르기 (드라마)
@@ -261,19 +306,25 @@
     }).join("");
   }
 
+  // 한국어가 아닌 대사(일본어 등)는 번역(화면 자막)을 한국어 문장으로 보여 주고 고친다. 원문 오인식은 나중에 따로 (12-04)
+  const translated = (ln) => !!ln.subtitle && ln.language && ln.language !== "ko";
   function lineHtml(ln, focus) {
-    const text = ln.fixed
-      ? `<p class="line-src">${esc(ln.fixed)}</p><div class="line-asr"><span class="tag">ASR 원문</span><span>${esc(ln.text)}</span></div>`
-      : `<p class="line-src">${esc(ln.text)}</p>`;
+    const tr = translated(ln);
+    const main = ln.fixed || (tr ? ln.subtitle : ln.text);
+    const origTag = tr ? `원문 (${esc(ln.language)})` : "ASR 원문";
+    const text = `<p class="line-src">${esc(main)}</p>`
+      + (ln.fixed || tr ? `<div class="line-asr"><span class="tag">${origTag}</span><span>${esc(ln.text)}</span></div>` : "")
+      + (ln.fixed && tr ? `<div class="line-asr"><span class="tag">번역</span><span>${esc(ln.subtitle)}</span></div>` : "")
+      + (!tr && ln.subtitle ? `<div class="line-asr"><span class="tag">화면 자막</span><span>${esc(ln.subtitle)}</span></div>` : "");
     const editor = editingLine === ln.id
-      ? `<div class="edit-box"><textarea rows="2" data-text="${ln.id}">${esc(ln.fixed || ln.text)}</textarea>`
+      ? `<div class="edit-box"><textarea rows="2" data-text="${ln.id}">${esc(main)}</textarea>`
         + `<div class="edit-actions"><span class="dim small">Enter 저장(통과로) · Esc 닫기</span><span class="edit-buttons">`
-        + `${ln.fixed ? `<button type="button" class="btn small ghost" data-revert="${ln.id}">원문으로</button>` : ""}`
+        + `${ln.fixed ? `<button type="button" class="btn small ghost" data-revert="${ln.id}">${tr ? "번역으로" : "원문으로"}</button>` : ""}`
         + `<button type="button" class="btn small" data-save="${ln.id}">저장</button></span></div></div>`
       : "";
     return `<li class="review-item review-line${focus ? " is-focus" : ""}${ln.verdict ? ` is-${ln.verdict}` : ""}" data-line="${ln.id}">`
       + `<button type="button" class="ebtn mono" data-play-line="${ln.id}" title="이 대사만 재생">${mmss(ln.start_sec)}</button>`
-      + `<div class="line-body">${text}${ln.subtitle ? `<div class="line-asr"><span class="tag">화면 자막</span><span>${esc(ln.subtitle)}</span></div>` : ""}`
+      + `<div class="line-body">${text}`
       + `${speakerHtml(ln)}${editor}</div>`
       + `<span class="review-verdict edit-only"><button type="button" class="vbtn v-pass" data-line-verdict="pass" aria-pressed="${ln.verdict === "pass"}">통과</button>`
       + `<button type="button" class="vbtn v-fail" data-line-verdict="fail" aria-pressed="${ln.verdict === "fail"}">불통</button>`
@@ -312,6 +363,7 @@
     meta.classList.toggle("is-focus", !!tr && fi === 0);
     meta.classList.toggle("is-pass", !!tr && tr.verdict === "pass");
     meta.classList.toggle("is-fail", !!tr && tr.verdict === "fail");
+    renderFaces(c);
     renderVoices(c);
     const off = tr ? 1 : 0;
     selEl("lines-n").textContent = `${c.lines.length}줄`;
@@ -640,6 +692,12 @@
     if (!ta) return;
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveText(ta.dataset.text); }
     if (e.key === "Escape") { e.preventDefault(); editingLine = null; renderSel(); }
+  });
+
+  lineList.addEventListener("change", (e) => {
+    const s = e.target.closest("select[data-speaker]");
+    if (!s || !editing) return;
+    saveLine(lineById(s.dataset.speaker), { action: "speaker", speaker: s.value }, { human_speaker: s.value || null });
   });
 
   // 묶음 하나가 누구인지: 이 컷의 그 묶음 대사마다 말한 사람을 저장 (묶음 전체는 "목소리 다시 정리" 때 다수결로)

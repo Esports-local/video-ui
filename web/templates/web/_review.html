@@ -1,7 +1,9 @@
 {% load static fmt %}
 {% comment %}검수 탭 (12-04: 컷 검수 · 대사 검수를 합침). 플레이어 + 타임라인 + 고른 컷 하나.
    컷을 고르면 그 컷 구간만 재생하고, 오른쪽에 그 컷의 통과·불통과 컷 안 대사(통과·불통 · 문장 고치기 · 말한 사람)만 보인다.
-   드라마는 그 컷에 나온 목소리 묶음마다 누구인지 고르고 "목소리 다시 정리"로 묶음 전체에 퍼뜨린다.
+   드라마는 그 컷에 나온 얼굴 묶음의 배우(24번)와 목소리 묶음마다 누구인지 고르고, 대사마다 말한 사람도 고친다.
+   일본어 등 한국어가 아닌 대사는 번역(화면 자막)을 한국어 문장으로 보여 주고 고친다.
+   "목소리 다시 정리"로 묶음 전체에 퍼뜨린다.
    디졸브는 컷을 나누지 않는다. ← → 는 대사가 있는 컷만 (타임라인을 누르면 대사 없는 컷도 고를 수 있다).
    보기 모드(기본)는 재생·이동만, 수정 모드에서만 저장한다 (cuts.js, 브라우저에 기억){% endcomment %}
 <div class="toolbar cut-summary">
@@ -79,6 +81,10 @@
           </span>
         </div>
         {% if cast_options %}
+        <section class="cut-faces">
+          <h4 class="small review-lines-head">이 컷의 얼굴 <span class="dim">(배우를 바꾸면 그 얼굴 묶음 전체가 바뀜)</span></h4>
+          <ol class="face-rows" id="cut-sel-faces"></ol>
+        </section>
         <section class="cut-voices">
           <h4 class="small review-lines-head">이 컷의 목소리 <span class="dim">(누구인지 고르면 이 컷의 그 묶음 대사에 저장, "목소리 다시 정리"로 묶음 전체에)</span></h4>
           <ol class="voice-rows" id="cut-sel-voices"></ol>
