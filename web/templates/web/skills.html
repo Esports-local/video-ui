@@ -38,10 +38,12 @@
   {% if data.batch %}
   <form class="result-bar" method="get">
     <input type="hidden" name="tab" value="results">{% if skill %}<input type="hidden" name="skill" value="{{ skill }}">{% endif %}
-    <label>결과 <select name="batch" onchange="this.form.submit()">{% for b in data.batches %}<option value="{{ b.batch }}"{% if b.batch == data.batch %} selected{% endif %}>{{ b.batch }}</option>{% endfor %}</select></label>
+    <label>결과 <select name="batch" onchange="this.form.submit()">{% for b in data.batches %}<option value="{{ b.batch }}"{% if b.batch == data.batch %} selected{% endif %}>{{ b.label }}</option>{% endfor %}</select></label>
     {% if data.batches|length > 1 %}
-    <label>비교 <select name="compare" onchange="this.form.submit()"><option value="">안 함</option>{% for b in data.batches %}{% if b.batch != data.batch %}<option value="{{ b.batch }}"{% if b.batch == compare %} selected{% endif %}>{{ b.batch }}</option>{% endif %}{% endfor %}</select></label>
+    <label>비교 <select name="compare" onchange="this.form.submit()"><option value="">안 함</option>{% for b in data.batches %}{% if b.batch != data.batch %}<option value="{{ b.batch }}"{% if b.batch == compare %} selected{% endif %}>{{ b.label }}</option>{% endif %}{% endfor %}</select></label>
+    {% if compare %}<label class="check"><input type="checkbox" name="common" value="1"{% if common %} checked{% endif %} onchange="this.form.submit()"> 공통 요청만</label>{% endif %}
     {% endif %}
+    <label class="check" title="기본은 실행할 때의 정답으로 판정합니다. 켜면 지금 테스트 요청의 정답으로 다시 판정합니다"><input type="checkbox" name="rejudge" value="1"{% if rejudge %} checked{% endif %} onchange="this.form.submit()"> 지금 정답으로 다시 판정</label>
     <noscript><button class="btn small ghost">보기</button></noscript>
   </form>
 

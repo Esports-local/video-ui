@@ -16,8 +16,8 @@ EVAL_REPEATS = [1, 2, 3]
 CASES_PER_SKILL = 12  # dev-workflow evals/cases: 스킬마다 요청 12개 (화면에서 추가하면 늘어난다)
 EVAL_REPOS = ["video-analyzer", "video-api", "video-ui"]
 # 평가 결과에 붙이는 이름 후보. 실제 이름은 "<후보>-<모델>" (예: baseline-sonnet). 설명을 고친 뒤에는 after-N 으로 돌려 비교한다
-EVAL_LABELS = [("baseline", "기준 (지금 설명)"), ("after-1", "수정 후 1차"), ("after-2", "수정 후 2차"),
-               ("after-3", "수정 후 3차"), ("recheck", "다시 재기 (확인용)")]
+# 화면에서 새로 돌리는 평가의 결과 이름. baseline-* · after-* 는 그때 설명으로 잰 고정 결과라 덧붙이지 않는다 (api 가 거절)
+EVAL_LABELS = [("current", "지금 설명 (current)"), ("recheck", "다시 재기 (확인용)")]
 # "고칠 방법" 버튼 → 실행기 작업 종류
 FIX_ACTIONS = {"fix_apply": "apply_line", "fix_propose": "propose", "fix_evaluate": "evaluate_try", "fix_commit": "commit_line"}
 SKILL_TABS = [("results", "결과"), ("run", "평가 실행"), ("cases", "테스트 요청"), ("improve", "개선 기록")]
@@ -31,27 +31,32 @@ def _short(skill):
 
 
 # dev-workflow/plugins/esports-dev/skills 에 있는 스킬. 스킬을 더하거나 빼면 같이 고친다
-CURRENT_SKILLS = ["esports-dev:add-endpoint", "esports-dev:add-stage", "esports-dev:import-game", "esports-dev:local-up"]
+CURRENT_SKILLS = ["esports-dev:add-endpoint", "esports-dev:add-stage", "esports-dev:import-game", "esports-dev:local-up",
+                  "esports-dev:rebundle", "esports-dev:run-tests"]
 
 
 def skills(request):
     """스킬별 사용 기록과 선택 평가 결과, 틀린 요청 목록, 평가 실행."""
     batch, skill = request.GET.get("batch") or None, request.GET.get("skill") or None
     compare = request.GET.get("compare") or None
+    rejudge, common = request.GET.get("rejudge") == "1", request.GET.get("common") == "1"
     tab = request.GET.get("tab") if request.GET.get("tab") in dict(SKILL_TABS) else "results"
     try:
-        data = api.get_skills(batch, compare)
+        data = api.get_skills(batch, compare, rejudge=rejudge, common=common)
         # 지금 플러그인에 있는 스킬만 (지운 스킬의 예전 평가 기록은 숨김, 데이터는 그대로)
         data["skills"] = [x for x in data["skills"] if x["skill"] in CURRENT_SKILLS]
         tries = api.list_improve_tries(skill)
         fixes = {f["case_id"]: f for f in api.list_fixes() if f.get("skill", "esports-dev:") in CURRENT_SKILLS or not str(f.get("skill", "")).startswith("esports-dev:")}
         all_tries = tries if not skill else api.list_improve_tries()
-        cases = api.get_skill_evals(data["batch"], skill) if data["batch"] else []
+        cases = api.get_skill_evals(data["batch"], skill, rejudge=rejudge) if data["batch"] else []
         cases = [c for c in cases if c.get("skill") in CURRENT_SKILLS]
         jobs = api.list_eval_jobs()
         all_cases = [c for c in api.list_eval_cases() if c.get("skill") in CURRENT_SKILLS]
     except ApiError as e:
         return _error(request, e)
+    for b in data["batches"]:  # 결과 이름 옆에 실행 날짜와 수 (11-16~17 기준에 11-25 실행이 섞였던 것을 바로 보이게)
+        first, last = (b.get("first_ran_at") or "")[5:10], (b.get("last_ran_at") or "")[5:10]
+        b["label"] = f"{b['batch']} · {first}{'~' + last if last and last != first else ''} · {b['runs']}번"
     for s in data["skills"]:
         s["name"] = _short(s["skill"])
         if s["eval"] and s["eval"]["recall"] is not None:
@@ -95,7 +100,9 @@ def skills(request):
         "has_usage": bool(data["totals"].get("usage_calls")),
         "compare_accuracy": _compare_accuracy(data),
         # 탭을 바꿔도 보던 결과 이름·비교·스킬을 유지한다
-        "keep": urlencode({k: v for k, v in (("batch", batch), ("compare", compare), ("skill", skill)) if v}),
+        "rejudge": rejudge, "common": common,
+        "keep": urlencode({k: v for k, v in (("batch", batch), ("compare", compare), ("skill", skill),
+                                             ("rejudge", "1" if rejudge else ""), ("common", "1" if common else "")) if v}),
         "query": urlencode({"batch": data["batch"]}) if batch else ""})
 
 
