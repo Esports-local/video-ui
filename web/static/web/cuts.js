@@ -260,8 +260,8 @@
     try {
       const res = await post(data.face_url.replace("/characters/0/", `/characters/${encodeURIComponent(id)}/`), castId ? { cast_id: castId } : {});
       const c = res.cast || {};
-      f.cast_id = c.id; f.state = res.state; f.state_label = "고침";
-      f.name = castName[c.char_id] || c.role || f.name;
+      f.cast_id = c.id; f.state = res.state; f.state_label = (data.face_states || {})[res.state] || res.state;
+      f.name = (c.role || "").split("/")[0].trim() || f.name;  // 다른 줄과 같은 모양 (배역 앞 칸)
       nowLabel.textContent = `얼굴 ${id} 를 ${f.name}(으)로 정했습니다`;
     } catch (err) {
       nowLabel.textContent = `저장 실패: ${err.message}`;
@@ -678,12 +678,17 @@
 
   const lineById = (id) => lines.find((x) => x.id === Number(id));
 
-  function saveText(id) {
+  async function saveText(id) {
     const ln = lineById(id);
     const ta = lineList.querySelector(`textarea[data-text="${id}"]`);
     const text = ta ? ta.value.trim() : "";
     if (!ln || !text) return;
     editingLine = null;
+    // 번역으로 보이는 대사를 그대로 두고 Enter: 고친 것이 아니라 통과만 (12-04 코드 리뷰). 고친 뒤 번역 문장으로 되돌렸으면 원래대로
+    if (translated(ln) && text === ln.subtitle) {
+      if (ln.fixed) await saveLine(ln, { action: "revert", asr_text: ln.text }, { fixed: null });  // 차례로 (응답이 서로 덮지 않게)
+      return saveLine(ln, { action: "verdict", verdict: "pass" }, { verdict: "pass" });
+    }
     saveLine(ln, { action: "save", text, check: "1" }, { fixed: text === ln.text ? null : text, verdict: "pass" });
   }
 

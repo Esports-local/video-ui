@@ -207,6 +207,7 @@ def _review_context(game_id, game):
         ctx["cuts"]["voice_done"] = voice["voice_done"]
         ctx["cuts"]["faces"] = voice["faces"]
         ctx["cuts"]["cast_ids"] = voice["cast_ids"]
+        ctx["cuts"]["face_states"] = CHARACTER_STATES
         ctx["cuts"]["face_url"] = f"/videos/{game_id}/characters/0/"  # 0 자리에 얼굴 id
     return ctx
 
