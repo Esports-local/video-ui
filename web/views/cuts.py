@@ -1,4 +1,4 @@
-"""컷 검수 탭 (?tab=cuts). 타임라인·재생·키는 static/web/cuts.js."""
+"""검수 탭 (?tab=review)의 컷 쪽 + 컷 검수 저장. 타임라인·재생·키는 static/web/cuts.js."""
 import json
 
 from django.http import JsonResponse
@@ -6,7 +6,7 @@ from django.views.decorators.http import require_POST
 
 from .. import api_client as api
 from ..api_client import ApiError
-from .common import CUT_KIND_LABELS
+from .common import CUT_KIND_LABELS, _genre_defs
 
 
 TRANSITION_LABELS = {"cut": "컷", "dissolve": "디졸브", "wipe": "와이프"}
@@ -55,17 +55,17 @@ def cut_added_remove(request, game_id, added_id):
     return _cut_json(lambda: api.remove_added_cut(game_id, added_id))
 
 
-# 고친 컷을 숏폼에 반영할 때 다시 돌리는 단계 (api 가 이 단계에 수정본 cut_fixes 를 같이 넘긴다)
-APPLY_STAGES = {"lol": ["context", "shorts"],  # 구간 → 숏폼 후보
-                "drama": ["vlm", "highlights"]}  # 장면 → 컷 설명(바뀐 컷만 다시 물음) · 추천 장면 경계 (LLM)
-
-
 @require_POST
 def cut_apply(request, game_id):
-    """고친 컷을 숏폼에 반영: 장르마다 APPLY_STAGES 를 다시 돌린다 (9번)."""
+    """고친 컷 · 대사를 숏폼에 반영: 장르 정의 apply_stages 를 다시 돌린다 (9번, api 가 검수 전체 review 를 같이 넘기고
+    analyzer 가 그것을 적용한 analyzer.json 을 뒤 단계가 읽는다, 12-06).
+    LoL context · shorts (구간 → 숏폼 후보), 드라마 vlm · highlights (컷 설명 · 추천 장면 경계)."""
     def run():
         genre = api.get_game(game_id).get("genre") or "lol"
-        return api.analyze_game(game_id, APPLY_STAGES.get(genre, APPLY_STAGES["lol"]))
+        stages = (_genre_defs().get(genre) or {}).get("apply_stages")
+        if not stages:
+            raise ApiError("이 장르는 컷 수정을 반영할 단계가 없습니다", 400)
+        return api.analyze_game(game_id, stages)
     return _cut_json(run)
 
 
@@ -121,20 +121,51 @@ def _cut_source(data, transitions=None):
     return {"segments": rows, "transitions": transitions}
 
 
-def _cuts_context(game, seg, cut_reviews=None):
-    """컷 탭. 타임라인·재생·선택한 전환의 검수·수정은 web/cuts.js 가 한다 (전환 목록은 12-01 뺌: 타임라인으로 본다)."""
+def _line_json(ln):
+    """검수 탭 스크립트에 넘길 대사 하나. verdict 는 api 가 준 값 (예전 O 는 통과)."""
+    review = ln.get("review") or {}
+    s = ln.get("screen") or {}
+    added = ln.get("added_id")  # 사람이 추가한 대사 (26번): id 가 없어 "a<추가 id>" 로 부른다
+    # 시간은 사람이 고친 것이 있으면 그것 (asr_start/asr_end 는 ASR 시간, 되돌리기용)
+    start = review.get("start_sec") if review.get("start_sec") is not None else ln["start_sec"]
+    end = review.get("end_sec") if review.get("end_sec") is not None else ln["end_sec"]
+    return {"id": ln["id"] if ln.get("id") is not None else f"a{added}", "added": added,
+            "start_sec": start, "end_sec": end, "asr_start": ln["start_sec"], "asr_end": ln["end_sec"],
+            "removed": bool(review.get("removed")), "merged_into": review.get("merged_into"), "text": ln["text"],
+            "fixed": review.get("text"), "language": ln.get("language"), "verdict": review.get("verdict") or ("pass" if review.get("reviewed") else None),
+            "subtitle": ln.get("subtitle"), "speaker": ln.get("speaker_label"), "speaker_src": ln.get("speaker_source_label"),
+            "human_speaker": review.get("speaker"), "group": s.get("voice_group"), "game_time": s.get("game_time")}
+
+
+def _line_summary(lines):
+    v = [x["verdict"] for x in lines]
+    return {"total": len(lines), "pass": v.count("pass"), "fail": v.count("fail"), "fixed": sum(1 for x in lines if x["fixed"]),
+            "added": sum(1 for x in lines if x.get("added")), "removed": sum(1 for x in lines if x.get("removed"))}
+
+
+def _cuts_context(game, seg, cut_reviews=None, lines=(), cast=None):
+    """검수 탭. 타임라인·재생·컷 고르기·컷과 그 컷 대사의 검수는 web/cuts.js 가 한다.
+    컷은 디졸브로 나누지 않는다 (디졸브 앞뒤는 한 컷, 12-04). 대사는 가장 많이 겹치는 컷에 붙는다 (cuts.js)."""
     verdicts = {r["transition_id"]: r["verdict"] for r in (cut_reviews or {}).get("reviews", [])}
     fixes = {r["transition_id"]: r.get("fix") for r in (cut_reviews or {}).get("reviews", []) if r.get("fix")}
     added = (cut_reviews or {}).get("added") or []
     segments = seg.get("segments") or []
     transitions = seg.get("transitions") or []
     lo, hi = (segments[0]["start_sec"], segments[-1]["end_sec"]) if segments else (None, None)
+    line_rows = [_line_json(x) for x in lines]
+    if line_rows:  # 컷이 없거나 대사가 컷 밖까지 있으면 범위를 넓힌다
+        lo = min(lo if lo is not None else line_rows[0]["start_sec"], min(x["start_sec"] for x in line_rows))
+        hi = max(hi if hi is not None else 0, max(x["end_sec"] for x in line_rows))
     kinds = {}
     for s in segments:
         k = s.get("kind") or "unknown"
         kinds[k] = kinds.get(k, 0) + 1
     # 스크립트에는 타임라인에 필요한 것만
-    data = {"video_url": game.get("video_url"), "range": [lo, hi] if segments and hi > lo else None,
+    data = {"video_url": game.get("video_url"), "range": [lo, hi] if lo is not None and hi > lo else None,
+            "lines": line_rows, "cast": [list(c) for c in cast or []],
+            "line_url": f"/videos/{game['id']}/lines/0/review/",  # 0 자리에 대사 id
+            "line_add_url": f"/videos/{game['id']}/lines/add/",
+            "line_added_url": f"/videos/{game['id']}/lines/added/0/",  # 0 자리에 추가 id
             "labels": CUT_KIND_LABELS,
             "segments": [{k: s.get(k) for k in ("start_sec", "end_sec", "kind", "game_start", "game_end", "transition_in")} for s in segments],
             "transitions": [{**{k: tr.get(k) for k in ("id", "start_sec", "end_sec", "kind", "black")},
@@ -153,4 +184,4 @@ def _cuts_context(game, seg, cut_reviews=None):
     return {"cuts": data, "cut_count": len(transitions), "segment_count": len(segments),
             "cut_kinds": [(k, CUT_KIND_LABELS.get(k, "모름"), n) for k, n in kinds.items()],
             "transition_kinds": [(k, TRANSITION_LABELS.get(k, k), n) for k, n in tkinds.items()],
-            "cut_summary": summary}
+            "cut_summary": summary, "line_summary": _line_summary(line_rows), "line_count": len(line_rows)}

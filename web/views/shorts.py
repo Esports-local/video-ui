@@ -4,7 +4,7 @@ from django.views.decorators.http import require_POST
 
 from .. import api_client as api
 from ..api_client import ApiError
-from .common import HIGHLIGHT_LENGTHS, SHORT_STATUS_LABELS
+from .common import SHORT_STATUS_LABELS, _genre_defs
 
 
 AREA_LABELS = {"top_lane": "탑", "mid_lane": "미드", "bot_lane": "바텀", "river": "강", "blue_jungle": "블루 정글",
@@ -44,12 +44,6 @@ def _decorate(e):
     return e
 
 
-def _highlight_title(game):
-    m = game.get("match")
-    base = f"{m.get('tournament') or ''} {m.get('game') or 1}세트".strip() if m else game["title"]
-    return f"{base} 하이라이트"[:30]
-
-
 def _shorts_context(game_id, game, query):
     """추천 장면 탭: 경기 이벤트와 추천 장면 (14번). 원본 영상에서 장면 구간만 재생한다 (렌더 안 함)."""
     try:
@@ -76,7 +70,7 @@ def _shorts_context(game_id, game, query):
         s["event_ids"] = ",".join(str(e["id"]) for e in s["events"])
         s["left_pct"] = round(clip["start_sec"] * 100 / total, 2)
         s["width_pct"] = max(0.6, round(s["length"] * 100 / total, 2))
-    ctx.update(events=events, scenes=scenes, lengths=HIGHLIGHT_LENGTHS)
+    ctx.update(events=events, scenes=scenes)
     return ctx
 
 
@@ -99,11 +93,16 @@ def _short_segments(post) -> tuple[list[dict], list[int]]:
             segments.append(s)
             ids += [int(x) for x in evs.split(",") if x.isdigit()]
     with_replay = post.get("with_replay") == "1"
+    last_clip = None
     for v in post.getlist("clip"):
         eid, clip, replay = (v.split("|") + ["", "", ""])[:3]
         if (s := _span(clip)):
-            segments.append(s)
             ids += [int(eid)] if eid.isdigit() else []
+            if last_clip is not None and last_clip["start_sec"] <= s["start_sec"] <= last_clip["end_sec"]:
+                last_clip["end_sec"] = max(last_clip["end_sec"], s["end_sec"])  # 같은 한타처럼 겹치는 클립은 이어서 한 번만
+                continue
+            segments.append(s)
+            last_clip = s
         if with_replay and (r := _span(replay)) and r not in segments:
             segments.append(r)
     return segments, sorted(set(ids))
@@ -140,7 +139,7 @@ def _short_head(game):
 
 
 def _make_context(game_id, game, query):
-    """숏폼 만들기 탭: 추천 장면 고르기(두 장르) · 조건으로 모음(LoL) · 만든 숏폼. 끝나지 않은 숏폼은 17번으로 갱신한다."""
+    """숏폼 만들기 탭: 추천 장면 고르기 · 장면 검색(두 장르, 18번) · 조건으로 고르기(LoL) · 인물로 만들기(드라마) · 만든 숏폼."""
     made = api.list_game_shorts(game_id)  # 렌더 중인 것은 화면이 short_status 로 따로 물어 갱신한다
     for x in made:
         x["status_label"] = SHORT_STATUS_LABELS.get(x["status"], x["status"])
@@ -148,6 +147,7 @@ def _make_context(game_id, game, query):
     ctx = {"shorts": made, "shorts_pending": any(x["status"] in ("queued", "rendering") for x in made),
            "events": None, "drama": drama, "preview_url": game.get("video_url"),
            "short_layout": "drama" if drama else "lol", "short_head": _short_head(game)}
+    ctx.update(_search_context(game_id, game, query))  # 장면 검색은 추천 장면이 없어도 된다 (장면 목록만 있으면)
     try:
         body = api.get_game_events(game_id)
     except ApiError as e:
@@ -169,12 +169,6 @@ def _make_context(game_id, game, query):
         ctx.update(_people_context(game_id, query))
         return ctx
     filters = {k: (query.get(k) or "").strip() for k in SHORT_FILTERS}
-    q = (query.get("q") or "").strip()
-    parsed = api.parse_short_query(game_id, q) if q else None
-    if parsed:  # 요청 글을 LLM 이 조건으로 바꾼 것 → 비어 있는 선택칸을 채운다 (직접 고른 값이 먼저)
-        for k, v in (parsed.get("filter") or {}).items():
-            if k in filters and not filters[k]:
-                filters[k] = v
     killers = {}
     for e in events:
         k = e.get("killer")
@@ -185,13 +179,46 @@ def _make_context(game_id, game, query):
               and (not filters["type"] or e["type"] == filters["type"])
               and (not filters["team"] or e.get("team") == filters["team"])
               and (not filters["tag"] or filters["tag"] in (e.get("tags") or []))]
-    title = (parsed or {}).get("title") or (f"{killers[filters['killer']].split(' (')[0]} 킬 모음"
-                                             if filters["killer"] in killers else "")
-    ctx.update(picked=picked, short_filters=filters, short_q=q, short_query=parsed,
+    title = f"{killers[filters['killer']].split(' (')[0]} 킬 모음" if filters["killer"] in killers else ""
+    ctx.update(picked=picked, short_filters=filters,
                killer_options=sorted(killers.items()), tag_options=list(TAG_LABELS.items()),
                event_type_options=[("kill", "킬"), ("objective", "오브젝트"), ("tower", "타워")],
                compile_title=title, has_replay=any(e.get("replay") for e in picked))
     return ctx
+
+
+def _group_label(group, word):
+    """'teamfight-2' → '한타 2'."""
+    name, _, num = group.rpartition("-")
+    return f"{word(name)} {num}" if name and num.isdigit() else group
+
+
+def _search_context(game_id, game, query):
+    """장면 검색 (?q=): 문장 → api 18번 → 찾은 장면 체크 목록. 고른 장면은 clip "이벤트|시작~끝|" 으로 15번 숏폼."""
+    q = (query.get("q") or "").strip()
+    if not q:
+        return {"search_q": ""}
+    try:
+        res = api.search_scenes(game_id, q)
+    except ApiError as e:
+        return {"search_q": q, "search_error": e.message}
+    try:
+        labels = (_genre_defs().get(game.get("genre") or "lol") or {}).get("scene_labels") or {}
+    except ApiError:
+        labels = {}
+    word = lambda v: labels.get(v, v)
+    for s in res["scenes"]:
+        src = s.get("source") or {}
+        s["event_id"] = src["id"] if src.get("kind") == "event" else ""
+        s["who"] = ", ".join(dict.fromkeys(f'{p["name"]}' + (f' ({word(p["role"])})' if p.get("role") and word(p["role"]) else "")
+                                           for p in s.get("people") or []))
+        s["what"] = " · ".join(x for x in [word(s.get("action") or "")] + [word(t) for t in s.get("tags") or []] if x)
+        s["length"] = s["end"] - s["start"]
+    c = res["conditions"]
+    chips = ([f'{p["name"]}' + (f' ({word(p["role"])})' if p.get("role") else "") for p in c["people"]]
+             + [word(x) for x in [c.get("action")] + c.get("tags", []) if x]
+             + ([_group_label(c["group"], word)] if c.get("group") else []) + ([f'“{c["rest"]}” (AI 가 설명을 읽고 고름)'] if c.get("rest") else []))
+    return {"search_q": q, "search": res, "search_chips": chips, "search_total": sum(s["length"] for s in res["scenes"])}
 
 
 PEOPLE_TARGET_SEC = 90  # 인물로 만들기 기본 체크 길이 (숏폼 한 편)
