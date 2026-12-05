@@ -13,9 +13,10 @@ from ..api_client import ApiError
 def line_review(request, game_id, line_id):
     """대사 검수 저장 → 같은 대사 위치로 돌아간다.
 
-    action: verdict(통과 pass · 불통 fail · 빈 값이면 지움) · mark(예전 O/X) · save(고친 문장 저장, check 가 있으면 통과도)
+    action: verdict(통과 pass · 불통 fail · 빈 값이면 지움) · save(고친 문장 저장, check 가 있으면 통과도)
             · revert(ASR 원문으로 되돌리기) · speaker(드라마 말한 사람 정하기, 빈 값이면 지움)
             · time(start_sec · end_sec, 빈 값이면 ASR 시간으로) · remove(removed=1 지움 표시, 0 되살리기) · merge(다음 대사와 합치기, 29번)
+            · unmerge(합친 대사 풀기, 30번: 이 대사를 되살리고 앞 대사를 합치기 전으로)
     검수 탭 스크립트(Accept: application/json)는 JSON {review} 를 받고, 폼으로 보내면 검수 탭으로 돌아간다.
     """
     f = request.POST
@@ -24,8 +25,6 @@ def line_review(request, game_id, line_id):
     try:
         if action == "verdict":
             res = api.review_line(game_id, line_id, verdict=f.get("verdict", ""))
-        elif action == "mark":
-            res = api.review_line(game_id, line_id, reviewed=f.get("reviewed") == "1")
         elif action == "save":
             res = api.review_line(game_id, line_id, text=f.get("text", ""), verdict="pass" if f.get("check") else None)
         elif action == "revert":
@@ -36,10 +35,10 @@ def line_review(request, game_id, line_id):
             res = api.review_line(game_id, line_id, times={k: _float(f, k) for k in ("start_sec", "end_sec") if k in f})
         elif action == "remove":
             res = api.review_line(game_id, line_id, removed=f.get("removed") == "1")
-        elif action == "merge":
-            res = api.merge_line(game_id, line_id)
+        elif action in ("merge", "unmerge"):
+            res = (api.merge_line if action == "merge" else api.unmerge_line)(game_id, line_id)
             if "application/json" in request.headers.get("Accept", ""):
-                return JsonResponse({k: {"id": res[k]["id"], "review": res[k]["review"]} for k in ("line", "merged")})
+                return JsonResponse({k: res[k] and {"id": res[k]["id"], "review": res[k]["review"]} for k in ("line", "merged")})  # 30번 line 은 null 일 수 있음
         else:
             raise ApiError("action 이 없습니다", 400)
         msg = None

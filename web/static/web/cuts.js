@@ -606,11 +606,7 @@
   // 한국어가 아닌 대사(일본어 등)는 번역(화면 자막)을 한국어 문장으로 보여 주고 고친다. 원문 오인식은 나중에 따로 (12-04)
   const translated = (ln) => !!ln.subtitle && ln.language && ln.language !== "ko";
   const shownText = (ln) => ln.fixed || (translated(ln) ? ln.subtitle : ln.text);  // api reviews.shown_text 와 같은 규칙
-  // 앞 대사에 합쳐져 지운 대사인지: 앞 대사가 아직 이 대사 끝까지 덮을 때만 (되살린 뒤 따로 지우면 그냥 '지움')
-  const isMerged = (ln) => {
-    const a = ln.removed && ln.merged_into ? lines.find((x) => x.id === ln.merged_into) : null;  // lineById 는 아래에 정의
-    return !!a && !a.removed && a.end_sec >= ln.end_sec - 0.005;
-  };
+  const isMerged = (ln) => ln.removed && !!ln.merged_into;  // 앞 대사에 합쳐 지운 대사 (그냥 되살리면 api 가 merged_into 를 지움)
   function lineHtml(ln, focus) {
     const tr = translated(ln);
     const main = shownText(ln);
@@ -1020,7 +1016,7 @@
     }
     if (ln.start_sec !== prev.start_sec || ln.end_sec !== prev.end_sec) relayout(ln);  // 시간이 바뀌면 컷을 다시 나눈다 (가장 많이 겹치는 컷)
     renderSel(); renderTimeline(); showLineSummary();
-    if (!undoing && !batching) {
+    if (!undoing) {
       const top = undoStack[undoStack.length - 1];
       if (top && top.ln === ln && Date.now() - top.t < 1500) top.t = Date.now();
       else pushUndo(LINE_ACT[fields.action] || "대사 저장", () => restoreLine(ln, prev), ln);
@@ -1052,7 +1048,6 @@
   // ------------------------------------------------------------ 되돌리기 (⌘Z / Ctrl+Z, 수정 모드). 저장한 것을 거꾸로 다시 저장한다
   const undoStack = [];
   let undoing = false;
-  let batching = false;  // 여러 저장을 되돌리기 하나로 묶는 중 (setRemoved)
   function pushUndo(label, fn, ln = null) {
     if (undoing) return;
     undoStack.push({ label, fn, ln, t: Date.now() });
@@ -1065,8 +1060,8 @@
     undoing = true;
     try {
       const ok = await u.fn();
-      if (ok !== false) nowLabel.textContent = `되돌렸습니다: ${u.label}`;
-      else undoStack.push(u);  // 실패하면 다시 시도할 수 있게 남긴다
+      if (ok === false) undoStack.push(u);  // 실패하면 다시 시도할 수 있게 남긴다
+      else if (ok !== null) nowLabel.textContent = `되돌렸습니다: ${u.label}`;  // null: 되돌릴 수 없어 건너뜀 (이유는 fn 이 띄움)
     } finally {
       undoing = false;
     }
@@ -1107,58 +1102,75 @@
     return saveLine(ln, { action: "time", start_sec: t.s, end_sec: t.e }, { start_sec: t.s, end_sec: t.e });
   }
 
-  // 지움 표시 켜고 끄기. 앞 대사에 합쳐진 대사를 되살리면 앞 대사에 붙인 문장과 늘린 끝 시간도 되돌리고, 되돌리기(⌘Z)는 한 번에
-  async function setRemoved(ln, removed) {
-    const a = !removed && ln.merged_into ? lineById(ln.merged_into) : null;
-    if (!a || a.removed || !isMerged(ln)) return saveLine(ln, { action: "remove", removed: removed ? "1" : "0" }, { removed });
-    const snap = (x) => ({ verdict: x.verdict, fixed: x.fixed, text: x.text, human_speaker: x.human_speaker,
-      start_sec: x.start_sec, end_sec: x.end_sec, removed: x.removed, merged_into: x.merged_into });
-    const prevA = snap(a), prevB = snap(ln);
-    batching = true;
-    try {
-      if (!(await saveLine(ln, { action: "remove", removed: "0" }, { removed: false }))) return false;
-      const tail = ` ${shownText(ln)}`;
-      if (a.fixed && a.fixed.endsWith(tail)) {  // 합칠 때 붙인 문장 떼기
-        const base = a.fixed.slice(0, -tail.length);
-        const orig = translated(a) ? a.subtitle : a.text;
-        await saveLine(a, base === orig ? { action: "revert", asr_text: a.text } : { action: "save", text: base },
-          { fixed: base === orig ? null : base });
-      }
-      if (a.end_sec > ln.start_sec + 0.005 && a.end_sec > a.asr_end + 0.005)  // 합칠 때 늘린 끝 → ASR 끝
-        await saveLine(a, { action: "time", end_sec: "" }, { end_sec: a.asr_end });
-    } finally {
-      batching = false;
-    }
-    pushUndo("되살리기", async () => (await restoreLine(a, prevA)) && restoreLine(ln, prevB), ln);
-    return true;
+  // 지움 표시 켜고 끄기. 앞 대사에 합쳐 지운 대사를 되살리면 30번 풀기 (앞 대사도 합치기 전으로)
+  function setRemoved(ln, removed) {
+    if (!removed && ln.removed && ln.merged_into && !ln.added) return unmerge(ln);
+    return saveLine(ln, { action: "remove", removed: removed ? "1" : "0" }, { removed });
   }
 
+  // 29·30번 응답 {line, merged} → 두 대사에 반영
+  function applyPair(res) {
+    for (const k of ["line", "merged"]) {
+      if (!res[k]) continue;  // 30번: 앞 대사가 없어졌으면(asr 를 다시 돌림) line 은 null
+      const x = lineById(res[k].id);
+      if (!x) continue;
+      const r = res[k].review || {};
+      x.fixed = r.text || null;
+      x.verdict = r.verdict || null;
+      x.human_speaker = r.speaker || null;  // 합치면 앞 대사가 다음 대사의 말한 사람을 가져갈 수 있다
+      applyReview(x, r);
+    }
+  }
+
+  // 다음 대사와 합치기 (29번). 되돌리기(⌘Z)는 30번 풀기. 합쳤으면 true
   async function mergeNext(ln) {
-    const snap = (x) => ({ verdict: x.verdict, fixed: x.fixed, text: x.text, human_speaker: x.human_speaker,
-      start_sec: x.start_sec, end_sec: x.end_sec, removed: x.removed });
-    const before = lines.filter((x) => !x.added).map((x) => [x, snap(x)]);
-    let mergedLn = null;
+    let res;
     try {
-      const res = await post(data.line_url.replace("/lines/0/", `/lines/${ln.id}/`), { action: "merge" });
-      for (const k of ["line", "merged"]) {
-        const x = lineById(res[k].id);
-        if (k === "merged") mergedLn = x;
-        const r = res[k].review || {};
-        x.fixed = r.text || null;
-        x.verdict = r.verdict || null;
-        applyReview(x, r);
-      }
+      res = await post(data.line_url.replace("/lines/0/", `/lines/${ln.id}/`), { action: "merge" });
     } catch (err) {
       nowLabel.textContent = `합치기 실패: ${err.message}`;
-      return;
+      return false;
     }
+    applyPair(res);
+    const mergedLn = lineById(res.merged.id);
     editingLine = null;
     relayout(ln);
     renderSel(); renderTimeline(); showLineSummary();
     nowLabel.textContent = "다음 대사를 이 대사에 합쳤습니다 (⌘Z 되돌리기)";
-    const prevA = (before.find(([x]) => x === ln) || [])[1];
-    const prevB = (before.find(([x]) => x === mergedLn) || [])[1];
-    pushUndo("합치기", async () => (await restoreLine(mergedLn, prevB)) && restoreLine(ln, prevA));
+    if (mergedLn) pushUndo("합치기", async () => (await unmerge(mergedLn)) || null);  // ln 없이: 뒤이은 문장 · 시간 저장은 따로 되돌린다. 실패(400 등)면 null: 목록에서 빼고 다음 ⌘Z 는 더 예전 것
+    return true;
+  }
+
+  // 합친 대사 풀기 (30번): 이 대사를 되살리고 앞 대사의 문장 · 끝 시간 · 말한 사람을 합치기 전으로 (합친 뒤 또 고친 칸은 그대로).
+  // api 가 두 대사를 한 번에 저장하므로 실패하면 둘 다 그대로. 되돌리기(⌘Z)는 다시 합치기. 풀었으면 true
+  async function unmerge(ln) {
+    const a = lineById(ln.merged_into);
+    let res;
+    try {
+      res = await post(data.line_url.replace("/lines/0/", `/lines/${ln.id}/`), { action: "unmerge" });
+    } catch (err) {
+      nowLabel.textContent = `합치기 풀기 실패: ${err.message}`;
+      return false;
+    }
+    applyPair(res);
+    relayout(ln);
+    renderSel(); renderTimeline(); showLineSummary();
+    nowLabel.textContent = res.line ? "합친 대사를 풀었습니다 (⌘Z 되돌리기)" : "앞 대사가 없어 이 대사만 되살렸습니다";
+    if (a && res.line) pushUndo("합치기 풀기", () => remerge(a, ln));
+    return true;
+  }
+
+  // 풀기 되돌리기: 앞 대사 다음이 아직 방금 푼 대사일 때만 다시 합친다 (아니면 엉뚱한 대사가 합쳐짐). 못 하면 null
+  function remerge(a, ln) {
+    const key = (x) => [x.start_sec, Number(x.id)];
+    const after = (x, y) => key(x)[0] > key(y)[0] || (key(x)[0] === key(y)[0] && key(x)[1] > key(y)[1]);
+    const next = lines.filter((x) => !x.added && !x.removed && after(x, a))
+      .sort((x, y) => (after(x, y) ? 1 : -1))[0];
+    if (a.removed || ln.removed || next !== ln) {
+      nowLabel.textContent = "그 사이 대사가 바뀌어 다시 합치지 않았습니다 (필요하면 '다음과 합치기')";
+      return null;
+    }
+    return mergeNext(a).then((ok) => ok || null);  // 실패면 null: 같은 실패를 ⌘Z 마다 되풀이하지 않게
   }
 
   // 고른 항목(컷 또는 대사)에 통과·불통. 매기면 다음 항목, 마지막이면 다음 컷
