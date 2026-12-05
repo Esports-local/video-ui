@@ -18,7 +18,7 @@
     <button type="button" data-filter="unchecked" aria-pressed="false">미검수</button>
     <button type="button" data-filter="fixed" aria-pressed="false">고친 것</button>
   </span>
-  <button type="button" class="btn small edit-only" id="cut-apply" title="고친 컷으로 {{ apply_labels|join:' · ' }} 단계를 다시 돌린다 (장르 정의 apply_stages)">숏폼에 반영</button>
+  <button type="button" class="btn small edit-only" id="cut-apply" title="고친 컷 · 대사(문장 · 시간 · 지움 · 합침 · 추가 · 말한 사람)로 {{ apply_labels|join:' · ' }} 단계를 다시 돌린다 (장르 정의 apply_stages)">숏폼에 반영</button>
   {% csrf_token %}
 </div>
 {% if not cuts.video_url %}

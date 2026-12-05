@@ -57,7 +57,8 @@ def cut_added_remove(request, game_id, added_id):
 
 @require_POST
 def cut_apply(request, game_id):
-    """고친 컷을 숏폼에 반영: 장르 정의 apply_stages 를 다시 돌린다 (9번, api 가 이 단계에 수정본 cut_fixes 를 같이 넘긴다).
+    """고친 컷 · 대사를 숏폼에 반영: 장르 정의 apply_stages 를 다시 돌린다 (9번, api 가 검수 전체 review 를 같이 넘기고
+    analyzer 가 그것을 적용한 analyzer.json 을 뒤 단계가 읽는다, 12-06).
     LoL context · shorts (구간 → 숏폼 후보), 드라마 vlm · highlights (컷 설명 · 추천 장면 경계)."""
     def run():
         genre = api.get_game(game_id).get("genre") or "lol"
