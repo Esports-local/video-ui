@@ -125,8 +125,12 @@ def _line_json(ln):
     review = ln.get("review") or {}
     s = ln.get("screen") or {}
     added = ln.get("added_id")  # 사람이 추가한 대사 (26번): id 가 없어 "a<추가 id>" 로 부른다
+    # 시간은 사람이 고친 것이 있으면 그것 (asr_start/asr_end 는 ASR 시간, 되돌리기용)
+    start = review.get("start_sec") if review.get("start_sec") is not None else ln["start_sec"]
+    end = review.get("end_sec") if review.get("end_sec") is not None else ln["end_sec"]
     return {"id": ln["id"] if ln.get("id") is not None else f"a{added}", "added": added,
-            "start_sec": ln["start_sec"], "end_sec": ln["end_sec"], "text": ln["text"],
+            "start_sec": start, "end_sec": end, "asr_start": ln["start_sec"], "asr_end": ln["end_sec"],
+            "removed": bool(review.get("removed")), "merged_into": review.get("merged_into"), "text": ln["text"],
             "fixed": review.get("text"), "language": ln.get("language"), "verdict": review.get("verdict") or ("pass" if review.get("reviewed") else None),
             "subtitle": ln.get("subtitle"), "speaker": ln.get("speaker_label"), "speaker_src": ln.get("speaker_source_label"),
             "human_speaker": review.get("speaker"), "group": s.get("voice_group"), "game_time": s.get("game_time")}
@@ -135,12 +139,12 @@ def _line_json(ln):
 def _line_summary(lines):
     v = [x["verdict"] for x in lines]
     return {"total": len(lines), "pass": v.count("pass"), "fail": v.count("fail"), "fixed": sum(1 for x in lines if x["fixed"]),
-            "added": sum(1 for x in lines if x.get("added"))}
+            "added": sum(1 for x in lines if x.get("added")), "removed": sum(1 for x in lines if x.get("removed"))}
 
 
 def _cuts_context(game, seg, cut_reviews=None, lines=(), cast=None):
     """검수 탭. 타임라인·재생·컷 고르기·컷과 그 컷 대사의 검수는 web/cuts.js 가 한다.
-    컷은 디졸브로 나누지 않는다 (디졸브 앞뒤는 한 컷, 12-04). 대사는 시작 시각으로 컷에 붙는다."""
+    컷은 디졸브로 나누지 않는다 (디졸브 앞뒤는 한 컷, 12-04). 대사는 가장 많이 겹치는 컷에 붙는다 (cuts.js)."""
     verdicts = {r["transition_id"]: r["verdict"] for r in (cut_reviews or {}).get("reviews", [])}
     fixes = {r["transition_id"]: r.get("fix") for r in (cut_reviews or {}).get("reviews", []) if r.get("fix")}
     added = (cut_reviews or {}).get("added") or []

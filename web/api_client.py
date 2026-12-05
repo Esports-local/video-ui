@@ -47,11 +47,18 @@ def get_game_lines(game_id, from_sec=None, to_sec=None):
     return _http("GET", f"/games/{game_id}/lines", params=params)
 
 
-def review_line(game_id, line_id, text=None, reviewed=None, speaker=None, verdict=None):
+def review_line(game_id, line_id, text=None, reviewed=None, speaker=None, verdict=None, removed=None, times=None):
     """POST /games/{id}/lines/{line_id}/review — 고친 문장 / 통과 pass·불통 fail("" 이면 지움) / 검수 O(true)·X(false)
-    / 드라마 말한 사람(char id, "" 이면 지움) 저장"""
-    body = {k: v for k, v in (("text", text), ("reviewed", reviewed), ("speaker", speaker), ("verdict", verdict)) if v is not None}
+    / 드라마 말한 사람(char id, "" 이면 지움) / 지움 표시 removed / 고친 시간 times {start_sec, end_sec} (None 이면 ASR 시간으로) 저장"""
+    body = {k: v for k, v in (("text", text), ("reviewed", reviewed), ("speaker", speaker), ("verdict", verdict),
+                              ("removed", removed)) if v is not None}
+    body.update(times or {})
     return _http("POST", f"/games/{game_id}/lines/{line_id}/review", json=body)
+
+
+def merge_line(game_id, line_id):
+    """POST /games/{id}/lines/{line_id}/merge — 다음 대사와 합치기 (29번) → {line, merged}"""
+    return _http("POST", f"/games/{game_id}/lines/{line_id}/merge")
 
 
 def add_line(game_id, start_sec, text, end_sec=None, speaker=""):

@@ -264,7 +264,10 @@ def game_detail(request, game_id):
            "run_stages": genre_def["run_stages"] if genre_def else [],
            "apply_labels": [stage_label(x, game["genre"]) for x in (genre_def or {}).get("apply_stages") or []], "stages_done": sum(1 for s in game["stages"] if s["status"] == "done"),
            "current_no": next((i for i, s in enumerate(game["stages"], 1) if s["status"] == "running"), None),
-           "done_stages": {s["stage"] for s in game["stages"] if s["status"] == "done"}}
+           "done_stages": {s["stage"] for s in game["stages"] if s["status"] == "done"},
+           # 분석 단계 줄 (12-04 다크 개편: 접힌 한 줄 요약 + 펼치면 단계별 시간)
+           "stages_sec": sum(s.get("elapsed_sec") or 0 for s in game["stages"]),
+           "stages_failed": sum(1 for s in game["stages"] if s["status"] == "failed")}
     if game["progress"]:
         game["progress"]["label"] = stage_label(game["progress"]["current_stage"], game["genre"]) if game["progress"]["current_stage"] else "준비 중"
     try:

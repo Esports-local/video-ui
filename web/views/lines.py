@@ -15,6 +15,7 @@ def line_review(request, game_id, line_id):
 
     action: verdict(통과 pass · 불통 fail · 빈 값이면 지움) · mark(예전 O/X) · save(고친 문장 저장, check 가 있으면 통과도)
             · revert(ASR 원문으로 되돌리기) · speaker(드라마 말한 사람 정하기, 빈 값이면 지움)
+            · time(start_sec · end_sec, 빈 값이면 ASR 시간으로) · remove(removed=1 지움 표시, 0 되살리기) · merge(다음 대사와 합치기, 29번)
     검수 탭 스크립트(Accept: application/json)는 JSON {review} 를 받고, 폼으로 보내면 검수 탭으로 돌아간다.
     """
     f = request.POST
@@ -31,6 +32,14 @@ def line_review(request, game_id, line_id):
             res = api.review_line(game_id, line_id, text=f.get("asr_text", ""))
         elif action == "speaker":
             res = api.review_line(game_id, line_id, speaker=f.get("speaker", ""))
+        elif action == "time":
+            res = api.review_line(game_id, line_id, times={k: _float(f, k) for k in ("start_sec", "end_sec") if k in f})
+        elif action == "remove":
+            res = api.review_line(game_id, line_id, removed=f.get("removed") == "1")
+        elif action == "merge":
+            res = api.merge_line(game_id, line_id)
+            if "application/json" in request.headers.get("Accept", ""):
+                return JsonResponse({k: {"id": res[k]["id"], "review": res[k]["review"]} for k in ("line", "merged")})
         else:
             raise ApiError("action 이 없습니다", 400)
         msg = None
@@ -70,7 +79,7 @@ def line_add(request, game_id):
 @require_POST
 def line_added(request, game_id, added_id):
     """검수 탭 스크립트: 추가한 대사 고치기·지우기 (27·28번). action 은 line_review 와 같은 이름
-    (verdict · save(+check 면 통과) · speaker) + remove."""
+    (verdict · save(+check 면 통과) · speaker · time) + remove."""
     from .cuts import _line_json
 
     f = request.POST
@@ -84,6 +93,8 @@ def line_added(request, game_id, added_id):
             res = api.update_added_line(game_id, added_id, text=f.get("text", ""), **({"verdict": "pass"} if f.get("check") else {}))
         elif action == "speaker":
             res = api.update_added_line(game_id, added_id, speaker=f.get("speaker", ""))
+        elif action == "time":
+            res = api.update_added_line(game_id, added_id, **{k: _float(f, k) for k in ("start_sec", "end_sec") if f.get(k)})
         else:
             raise ApiError("action 이 없습니다", 400)
     except ApiError as e:

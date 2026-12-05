@@ -71,13 +71,22 @@
   </div>
   {% else %}
   {% if game.error %}<p class="notice is-error"><strong>분석 실패</strong> · {{ game.error|linebreaksbr }}</p>{% endif %}
-  <section class="stagerow">
-    <span class="stagerow-label">분석 단계</span>
-    <ul class="stages">
+  {% comment %}분석 단계: 평소엔 접힌 한 줄(점 + 완료 수 · 총 시간), 펼치면 단계마다 시간과 다시 실행 (12-04){% endcomment %}
+  <details class="stagebar{% if stages_failed %} is-failed{% endif %}"{% if stages_failed %} open{% endif %}>
+    <summary>
+      <span class="stagebar-dots" aria-hidden="true">{% for s in game.stages %}<i class="is-{{ s.status }}"></i>{% endfor %}</span>
+      <span>분석 <b>{{ stages_done }}/{{ game.stages|length }}</b> 단계{% if stages_failed %} · <span class="side-red">실패 {{ stages_failed }}</span>{% endif %}</span>
+      {% if stages_sec %}<span class="dim mono">총 {{ stages_sec|tc }}</span>{% endif %}
+      <span class="stagebar-more dim">단계 보기</span>
+    </summary>
+    <ol class="stagebar-list">
       {% for s in game.stages %}
-      <li class="is-{{ s.status }}"{% if s.error %} title="실패: {{ s.error }}"{% endif %}><span>{{ s.label }}</span>{% if s.elapsed_sec %}<em class="mono">{{ s.elapsed_sec|floatformat:0 }}초</em>{% elif s.status == "failed" %}<em>실패</em>{% endif %}</li>
+      <li class="is-{{ s.status }}"{% if s.error %} title="실패: {{ s.error }}"{% endif %}>
+        <i aria-hidden="true"></i><span>{{ s.label }}</span>
+        <em class="mono">{% if s.elapsed_sec %}{{ s.elapsed_sec|floatformat:0 }}초{% elif s.status == "failed" %}실패{% elif s.status != "done" %}대기{% endif %}</em>
+      </li>
       {% endfor %}
-    </ul>
+    </ol>
     {% if game.video and run_stages %}
     <details class="more rerun">
       <summary>분석 다시 실행</summary>
@@ -90,7 +99,7 @@
       </form>
     </details>
     {% endif %}
-  </section>
+  </details>
 
   {% if tab_error %}
   {% if tab_empty %}

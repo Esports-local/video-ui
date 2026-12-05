@@ -1,28 +1,29 @@
-/* 색·글꼴 토큰. 하이라이트 스튜디오 시안: 흰 바탕, 강조는 검정 하나(선택·진행·주요 버튼),
-   빨강·파랑은 진영과 문제 표시에만, 완료는 초록. 글꼴은 Noto Sans KR 하나, 시간·숫자는 IBM Plex Mono */
+/* 색·글꼴 토큰 (12-04 다크): 짙은 회색 바탕, 강조는 파랑 하나(선택·진행·주요 버튼),
+   빨강·하늘색은 진영과 문제 표시에만, 완료는 초록. 글꼴은 Noto Sans KR 하나, 시간·숫자는 IBM Plex Mono */
 :root {
-  color-scheme: light;
-  --paper: #FFFFFF;   /* 바탕 */
-  --sheet: #FFFFFF;   /* 패널 (테두리로 구분) */
-  --sheet2: #F4F5F7;  /* 한 단계 어두운 면 (선택된 줄, 안내 상자, 탭 바탕) */
-  --ink: #111111;     /* 본문 */
-  --ink2: #444850;    /* 보조 본문 */
-  --pencil: #6B6F78;  /* 보조 정보 */
-  --line: #EEEFF2;    /* 구분선 */
-  --rule: #E3E5E9;    /* 입력칸·버튼 테두리 */
-  --gold: #111111;    /* 강조 (예전 이름 그대로): 선택, 진행, 주요 버튼 */
-  --gold-w: #F4F5F7;
-  --blue: #1F6FEB;    /* 블루 진영 */
-  --blue-ink: #1A5FCC;
-  --blue-w: rgba(31, 111, 235, .08);
-  --red: #D6334A;     /* 레드 진영, 실패·오선택 */
-  --red-w: rgba(214, 51, 74, .08);
-  --green: #1E8A4C;   /* 완료 */
-  --green-w: rgba(30, 138, 76, .09);
-  --amber: #A56A00;   /* 진행 중·누락 */
-  --amber-w: rgba(196, 130, 0, .1);
+  color-scheme: dark;
+  --paper: #15171C;   /* 바탕 */
+  --sheet: #1C1F26;   /* 패널 */
+  --sheet2: #242831;  /* 한 단계 밝은 면 (선택된 줄, 안내 상자, 탭 바탕) */
+  --ink: #E6E8EC;     /* 본문 */
+  --ink2: #C2C6CE;    /* 보조 본문 */
+  --pencil: #9097A3;  /* 보조 정보 */
+  --line: #2A2E37;    /* 구분선 */
+  --rule: #3A3F4A;    /* 입력칸·버튼 테두리 */
+  --gold: #4C7DFF;    /* 강조 (예전 이름 그대로): 선택, 진행, 주요 버튼 */
+  --gold-w: rgba(76, 125, 255, .16);
+  --on-gold: #FFFFFF; /* 강조 위 글씨 */
+  --blue: #38B6F5;    /* 블루 진영 (강조 파랑과 구분되게 하늘색) */
+  --blue-ink: #5CC4F7;
+  --blue-w: rgba(56, 182, 245, .14);
+  --red: #F2596E;     /* 레드 진영, 실패·오선택 */
+  --red-w: rgba(242, 89, 110, .14);
+  --green: #3CC484;   /* 완료 */
+  --green-w: rgba(60, 196, 132, .14);
+  --amber: #E8A93A;   /* 진행 중·누락 */
+  --amber-w: rgba(232, 169, 58, .15);
   --marker: var(--gold);
-  --card-shadow: 0 0 0 1px var(--rule);
+  --card-shadow: 0 0 0 1px var(--line);
   --sans: "Noto Sans KR", -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif;
   --display: var(--sans);
   --serif: "Noto Serif KR", "AppleMyungjo", serif;
@@ -773,3 +774,185 @@ a.genre { color: var(--ink); text-decoration: none; }
 .new-line { border: 1px dashed var(--amber); border-radius: 8px; padding: 8px; margin: 0 0 8px; display: grid; gap: 6px; }
 .new-line textarea { width: 100%; }
 .tag.is-added { color: var(--amber); }
+
+
+/* ---------------------------------------------------------------- 다크 테마 손질 (12-04)
+   위쪽 규칙 중 검정 강조·흰 바탕을 전제로 한 것들을 덮는다. 강조 = var(--gold) 파랑, 그 위 글씨 = var(--on-gold) */
+body { font-size: 15px; line-height: 1.65; }
+.small { font-size: 13px; }
+a { color: var(--ink); }
+:focus-visible { outline-color: var(--gold); }
+input[type=radio], input[type=checkbox] { accent-color: var(--gold); }
+select, input, textarea { color-scheme: dark; }
+.btn { background: var(--gold); color: var(--on-gold); }
+.btn:hover { background: var(--gold); filter: brightness(1.12); }
+.btn.ghost { background: var(--sheet2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+.btn.ghost:hover { background: var(--rule); }
+.tabs a[aria-current], .cut-review-bar .tabs button[aria-pressed="true"] { background: var(--rule); color: var(--ink); box-shadow: none; }
+.utabs a[aria-current] { border-bottom-color: var(--gold); }
+.bar-tool[aria-current], .mk-scene.is-on { border-color: var(--gold); }
+.genre-chips a[aria-current], .char.is-auto .char-state, .char.is-fixed .char-state { background: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+.char.is-check .char-state { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink2); }
+#cut-mode[aria-pressed="true"], .cut-zoom [data-zoom="fit"][aria-pressed="true"] { background: var(--gold); color: var(--on-gold); box-shadow: none; }
+.meter > span, .hl-mark, .step.is-running .step-dot i { background: var(--gold); }
+.step-dot { border-color: var(--rule); }
+.step.is-done .step-dot { background: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+.step.is-running .step-dot { border-color: var(--gold); }
+.vod-badge { background: rgba(0, 0, 0, .7); color: #FFFFFF; }
+.src-empty { background: var(--sheet2); }
+.job-banner { border-color: rgba(232, 169, 58, .35); }
+.pick tr.is-disabled td, .src.is-disabled { color: var(--pencil); }
+.tl-cut.is-wipe, .tl-cut.is-dissolve { background: rgba(230, 232, 236, .3); }
+.cut-clock { color: var(--gold); }
+.mk-phone { box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.kchip { color: var(--ink); }
+/* 장면 종류 색: 어두운 바탕에 맞춘 낮은 채도 */
+:root {
+  --k-live: #2E5C44; --k-replay: #5F5130; --k-postgame: #4A4170; --k-draft: #2A5568;
+  --k-countdown: #3B414D; --k-break: #333740; --k-unknown: #2A2E36;
+}
+.tl-seg { opacity: 1; }
+
+/* 검수 화면: 글자 크기·간격 */
+.cut-sel { padding: 16px; border-radius: 14px; }
+.cut-sel h4, .review-lines-head { font-size: 13px; color: var(--pencil); font-weight: 600; letter-spacing: .01em; }
+.review-lines { gap: 8px; }
+.review-line { padding: 10px 10px; }
+.review-line .line-src { font-size: 15px; line-height: 1.7; }
+.line-asr { font-size: 13px; }
+.cut-review-bar { padding: 10px 14px; border-radius: 12px; background: var(--sheet); box-shadow: 0 0 0 1px var(--line); }
+.cut-summary { margin-bottom: 8px; }
+.vbtn { color: var(--ink2); padding: 3px 12px; font-size: 12.5px; }
+.ebtn { color: var(--ink2); padding: 3px 10px; }
+
+/* 검수 화면 맨 아래 단축키 한 줄 */
+.review-keys { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 20px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--pencil); }
+.keys-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.keys-group > b { color: var(--ink2); font-weight: 700; margin-right: 2px; }
+.keys-group > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 5px; background: var(--sheet2); box-shadow: inset 0 -1px 0 var(--rule), 0 0 0 1px var(--rule); color: var(--ink); font: 600 11.5px/18px "IBM Plex Mono", ui-monospace, monospace; text-align: center; }
+
+/* 분석 단계: 접힌 한 줄 (점 + 완료 수 · 총 시간), 펼치면 단계마다 시간 + 다시 실행 */
+.stagebar { margin-bottom: 18px; border-radius: 12px; background: var(--sheet); box-shadow: 0 0 0 1px var(--line); }
+.stagebar > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; cursor: pointer; list-style: none; font-size: 13.5px; color: var(--ink2); }
+.stagebar > summary::-webkit-details-marker { display: none; }
+.stagebar > summary b { color: var(--ink); }
+.stagebar-more { margin-left: auto; font-size: 12.5px; }
+.stagebar-more::after { content: " ▸"; }
+.stagebar[open] .stagebar-more::after { content: " ▾"; }
+.stagebar-dots { display: inline-flex; gap: 4px; }
+.stagebar-dots i, .stagebar-list i { width: 8px; height: 8px; border-radius: 50%; background: var(--rule); flex: none; }
+.stagebar .is-done i, .stagebar-dots i.is-done { background: var(--green); }
+.stagebar .is-running i, .stagebar-dots i.is-running { background: var(--amber); }
+.stagebar .is-failed i, .stagebar-dots i.is-failed { background: var(--red); }
+.stagebar-list { list-style: none; margin: 0; padding: 4px 16px 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.stagebar-list li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--sheet2); font-size: 13px; }
+.stagebar-list li em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--pencil); }
+.stagebar-list li.is-failed { box-shadow: inset 0 0 0 1px var(--red); }
+.stagebar-list li.is-failed em { color: var(--red); }
+.stagebar .rerun { margin: 0 16px 14px; background: var(--paper); }
+.stagebar .rerun .checks { margin-bottom: 12px; }
+
+/* 대사 시간 고치기 · 지움 표시 · 합치기 (12-04) */
+.time-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.time-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.time-field input { width: 92px; font: 13px "IBM Plex Mono", ui-monospace, monospace; color: var(--ink); background: var(--paper); border: 1.5px solid var(--rule); border-radius: 8px; padding: 4px 8px; }
+.time-field input:focus { border-color: var(--gold); outline: none; }
+.review-line.is-removed .line-src, .review-line.is-removed .line-asr, .review-line.is-removed .line-speaker { opacity: .45; }
+.review-line.is-removed .line-src { text-decoration: line-through; text-decoration-color: var(--pencil); }
+.tag.is-removed { color: var(--red); text-decoration: none; display: inline-block; }
+.tag.is-moved { color: var(--blue-ink); }
+.tl-line.is-removed { opacity: .2; }
+.review-line .review-verdict { flex-wrap: wrap; }
+
+/* ---------------------------------------------------------------- 검수 화면 배치·가시성 (12-04)
+   플레이어 | 고른 컷 칸, 그 아래 전체 폭 타임라인 → 연결 띠 → 대사 스트립 */
+.cutstudio { grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr); grid-template-areas: "stage side" "tl tl"; gap: 16px 20px; }
+.cut-side { position: static; max-height: 78vh; overflow-y: auto; }
+.review-lines { max-height: none; }
+.cut-timeline { margin-top: 4px; }
+.cut-zoom { margin-bottom: 8px; }
+.tl { height: 104px; background: var(--sheet); box-shadow: 0 0 0 1px var(--rule); }
+.tl-ruler { height: 26px; background: var(--sheet2); }
+.tl-tick { height: 26px; font-size: 12px; line-height: 26px; color: var(--ink2); }
+.tl-track { inset: 34px 0 14px 0; }
+.tl-cut { min-width: 2px; background: var(--ink); }
+.tl-cut.is-sel { min-width: 4px; }
+.tl-span { background: rgba(76, 125, 255, .22); box-shadow: inset 0 0 0 2px var(--gold); }
+.tl-line { height: 6px; bottom: -11px; border-radius: 3px; background: var(--ink2); opacity: .7; }
+.tl-playhead { width: 2px; background: var(--red); box-shadow: 0 0 0 1px rgba(0, 0, 0, .4); }
+.cut-bridge { height: 18px; }
+.cut-bridge svg { display: block; width: 100%; height: 18px; }
+.cut-bridge polygon { fill: var(--gold); fill-opacity: .14; stroke: var(--gold); stroke-opacity: .55; stroke-width: .15; vector-effect: non-scaling-stroke; }
+.lstrip { --lane-h: 34px; --lanes: 1; border-radius: 12px; background: var(--sheet); box-shadow: 0 0 0 1px var(--gold); padding: 8px 0 0; }
+.lstrip-cap { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 0 12px 6px; color: var(--ink2); }
+.lstrip-body { position: relative; height: calc(var(--lanes) * var(--lane-h) + 34px); min-height: 70px; overflow: hidden; cursor: pointer; user-select: none; touch-action: none; }
+.lstrip-empty { padding: 20px 12px; margin: 0; }
+.ls-out { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(0,0,0,.25) 0 6px, transparent 6px 12px); pointer-events: none; }
+.ls-edge { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+.ls-tick { position: absolute; top: 2px; padding-left: 4px; border-left: 1px solid var(--rule); font: 11px/16px "IBM Plex Mono", monospace; color: var(--pencil); pointer-events: none; }
+.ls-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--red); pointer-events: none; }
+.ls-line { position: absolute; height: calc(var(--lane-h) - 6px); display: flex; align-items: center; border-radius: 6px; background: #3A4660; box-shadow: inset 0 0 0 1px #56658A; overflow: hidden; cursor: pointer; }
+.ls-line b { flex: 1; min-width: 0; padding: 0 8px; font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.ls-line.v-pass { background: #23503C; box-shadow: inset 0 0 0 1px var(--green); }
+.ls-line.v-fail { background: #5A2A33; box-shadow: inset 0 0 0 1px var(--red); }
+.ls-line.is-added { box-shadow: inset 0 0 0 1px var(--amber); }
+.ls-line.is-removed { opacity: .35; }
+.ls-line.is-removed b { text-decoration: line-through; }
+.ls-line.is-other { opacity: .4; }
+.ls-line.is-focus { box-shadow: 0 0 0 2px var(--gold), inset 0 0 0 1px var(--gold); z-index: 1; }
+body.cut-editing .ls-line { cursor: grab; }
+.ls-h { flex: none; align-self: stretch; width: 9px; cursor: ew-resize; background: rgba(255, 255, 255, .18); }
+.ls-h:hover { background: var(--gold); }
+@media (max-width: 900px) { .cutstudio { grid-template-areas: "stage" "side" "tl"; } .cut-side { max-height: none; } }
+
+.review-line { cursor: pointer; }
+.review-line .review-verdict { margin-top: 6px; }
+/* 컷 칸: 전환 판정 → 고치기 순서 */
+.cut-meta .cut-verdict { margin-left: 0; }
+.cut-meta .cut-edit { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 지운 대사: 덜 흐리게 (눌러서 고치면 되살아남), 전환 맞음인 컷: 초록 배경 (12-05) */
+.review-line.is-removed .line-src, .review-line.is-removed .line-asr, .review-line.is-removed .line-speaker { opacity: .62; }
+.review-line.is-removed { background: rgba(242, 89, 110, .06); }
+.cut-sel.is-pass { background: rgba(60, 196, 132, .13); box-shadow: 0 0 0 2px var(--green); }
+.cut-sel.is-pass .cut-meta.is-pass { box-shadow: none; }
+.lstrip.is-pass { box-shadow: 0 0 0 2px var(--green); }
+.lstrip.is-pass .lstrip-body { background: rgba(60, 196, 132, .08); }
+.tl-pass { position: absolute; top: -4px; bottom: -4px; background: rgba(60, 196, 132, .28); box-shadow: inset 0 3px 0 var(--green); pointer-events: none; }
+
+/* 검수 한 화면 (12-05): 플레이어 | 이 컷의 인물(드라마), 아래 타임라인 · 스트립 · 고른 컷 줄 · 고른 대사 편집 */
+.cutstudio.no-side { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "tl"; }
+.cutstudio.no-side .cut-stage video { max-height: 64vh; object-fit: contain; }
+.cut-people { align-self: stretch; padding: 14px 16px; border-radius: 14px; background: var(--sheet); box-shadow: 0 0 0 1px var(--line); }
+.cut-people > h4 { margin: 0 0 8px; font-size: 14px; color: var(--ink); }
+.cut-people h5 { margin: 12px 0 6px; font-size: 12.5px; color: var(--pencil); font-weight: 600; }
+.cut-people .face-rows img { width: 56px; height: 56px; }
+.cut-sel { margin-top: 10px; }
+.cut-meta b.small { color: var(--ink2); }
+.line-editor { margin-top: 8px; }
+.line-editor .review-line { border-top: 0; padding: 12px 14px; border-radius: 10px; background: var(--sheet2); }
+.line-editor .review-line.is-focus { box-shadow: 0 0 0 1px var(--rule); }
+.line-editor .line-src { font-size: 16px; }
+.line-editor .edit-box textarea { font-size: 15px; }
+.cut-added-box { margin-top: 8px; font-size: 13px; }
+.cut-added-box summary { cursor: pointer; color: var(--ink2); }
+/* 큰 타임라인의 대사 줄: 눌러서 그 대사 고르기 */
+.tl-line { pointer-events: auto; cursor: pointer; height: 8px; bottom: -12px; }
+.tl-line::before { content: ""; position: absolute; inset: -6px 0; }
+.tl-line:hover { opacity: 1; background: var(--ink); }
+.tl-line.is-focus { opacity: 1; background: var(--gold); box-shadow: 0 0 0 2px rgba(76, 125, 255, .45); }
+.tl-line.is-removed { opacity: .5; background: repeating-linear-gradient(90deg, var(--red) 0 4px, transparent 4px 7px); }
+
+/* 컷 경계 끌기 (12-05): 수정 모드에서 큰 타임라인 전환 표시 · 스트립 컷 경계 */
+body.cut-editing .tl-cut[data-i], body.cut-editing .tl-cut[data-added] { cursor: ew-resize; }
+body.cut-editing .tl-cut[data-i]::before, body.cut-editing .tl-cut[data-added]::before { content: ""; position: absolute; inset: 0 -5px; }
+.ls-edge { width: 3px; margin-left: -1.5px; }
+body.cut-editing .ls-edge.is-movable { pointer-events: auto; cursor: ew-resize; z-index: 2; }
+body.cut-editing .ls-edge.is-movable::before { content: ""; position: absolute; inset: 0 -7px; }
+body.cut-editing .ls-edge.is-movable:hover { background: var(--gold); }
+
+/* 트랙패드: 가로 쓸기가 브라우저 뒤로 가기·페이지 가로 스크롤로 새지 않게 (12-05) */
+.tl, .lstrip-body { overscroll-behavior: contain; touch-action: none; }
+body { overscroll-behavior-x: none; }
+.lstrip-cap .zx { color: var(--gold); }

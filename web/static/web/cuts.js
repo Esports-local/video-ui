@@ -4,7 +4,8 @@
 // 컷 = 전환과 전환 사이. 디졸브는 컷을 나누지 않고(앞뒤가 한 컷), "전환 아님"으로 지운 전환도 나누지 않는다. 사람이 추가한 전환은 나눈다.
 // 재생은 컷 끝에서 멈추지 않고 이어지며 다음 컷에 들어가면 칸도 그 컷으로 바뀐다 (← → 도 재생 중이면 이어서). F 는 타임라인을 고른 컷에 맞춰 확대(컷을 따라감).
 // 칸에는 그 컷의 통과·불통(= 컷 시작 전환이 맞는지)과
-// 시작 시각이 그 컷 안인 대사만 보인다. 대사마다 통과·불통 · 문장 고치기. 드라마는 "이 컷의 목소리"에서 묶음마다 누구인지 고른다.
+// 그 컷과 가장 많이 겹치는 대사만 보인다. 타임라인 아래 "대사 스트립"은 고른 컷을 전체 폭으로 펼쳐 대사 블록을 보여 주고,
+// 수정 모드에서 블록 양 끝을 끌어 늘리고 줄이며 가운데를 끌어 옮긴다 (sevenmin_review 의 시퀀스 안 구간 라벨 스트립을 대사로, 12-04). 대사마다 통과·불통 · 문장 고치기. 드라마는 "이 컷의 목소리"에서 묶음마다 누구인지 고른다.
 // ← → 는 대사가 있는 컷만, 거르기(미검수·불통·고친 것)에 맞는 컷만 옮겨 간다. 타임라인을 누르면 대사 없는 컷도 고를 수 있다.
 // ↑ ↓ 로 칸 안 항목(컷 → 대사들)을 고르고 1 통과 · 2 불통 · 0 지우기(누르면 다음 항목, 마지막이면 다음 컷) · e 문장 고치기.
 // 보기 모드(기본)는 재생·이동만 한다. 수정 모드(q 로 켜고 끔)에서만 저장 버튼과 키가 동작한다 (localStorage 에 기억).
@@ -56,6 +57,7 @@
   let now = R0;
   let filter = "";          // "" · unchecked · fail · fixed
   let editing = false;      // 수정 모드
+  let wantFocus = false;    // 다음 renderSel 에서 문장 칸에 커서를 둔다 (E · 고치기 · 지운 대사 누르기)
   try { editing = localStorage.getItem("cuts-edit") === "1"; } catch (e) { /* 저장소를 못 쓰면 보기 모드 */ }
 
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -89,17 +91,25 @@
       first = b;
     }
     cuts.push({ start, end: R1, tr: first.tr, addedId: first.addedId, lines: [] });
-    for (const ln of lines) {
-      const c = cuts.find((x) => ln.start_sec >= x.start && ln.start_sec < x.end) || cuts[cuts.length - 1];
-      c.lines.push(ln);
+    // 대사는 가장 많이 겹치는 컷에 (12-04: 시작 시각으로 붙이면 ASR 이 전환 직전부터 잡은 대사가 앞 컷에 들어갔다)
+    for (const ln of lines) cutOfLine(ln).lines.push(ln);
+  }
+  function cutOfLine(ln) {
+    let best = null, most = -1;
+    for (const c of cuts) {
+      const o = Math.min(ln.end_sec, c.end) - Math.max(ln.start_sec, c.start);
+      if (o > most + 1e-6) { most = o; best = c; }
     }
+    if (most > 0) return best;
+    return cuts.find((x) => ln.start_sec >= x.start && ln.start_sec < x.end) || cuts[cuts.length - 1];
   }
   const cutAt = (t) => {
     const i = cuts.findIndex((c) => t >= c.start && t < c.end);
     return i >= 0 ? i : (t < R0 ? 0 : cuts.length - 1);
   };
   const cutOfTr = (i) => cuts.findIndex((c) => c.tr === i);
-  const items = (c) => (c.tr !== null ? [{ kind: "cut" }] : []).concat(c.lines.map((ln) => ({ kind: "line", ln })));
+  // 칸 안 항목 = 그 컷의 대사들 (↑ ↓ 로 고름). 컷 전환 판정은 1 키 · 고른 컷 줄 버튼 (12-05 한 화면)
+  const items = (c) => c.lines.map((ln) => ({ kind: "line", ln }));
 
   function matches(c) {
     const tr = c.tr !== null ? trans[c.tr] : null;
@@ -133,6 +143,11 @@
       html += `<div class="tl-seg ${kindClass(s.kind)}" style="left:${l}%;width:${w}%" `
         + `title="${esc(kindLabel(s.kind))} ${mmss(s.start_sec)}~${mmss(s.end_sec)}"></div>`;
     }
+    for (const c of cuts) {   // 전환 맞음인 컷은 구간 전체에 초록 띠 (12-05)
+      if (c.tr === null || trans[c.tr].verdict !== "pass" || c.end < a || c.start > b) continue;
+      const l = pct(Math.max(c.start, a));
+      html += `<div class="tl-pass" style="left:${l}%;width:${Math.max(0, pct(Math.min(c.end, b)) - l)}%"></div>`;
+    }
     if (sel >= 0) {   // 고른 컷 구간
       const c = cuts[sel];
       const l = pct(Math.max(c.start, a));
@@ -141,7 +156,8 @@
     for (const ln of lines) {   // 대사 위치 (통과 초록 · 불통 빨강)
       if (ln.end_sec < a || ln.start_sec > b) continue;
       const l = pct(Math.max(ln.start_sec, a));
-      html += `<div class="tl-line${ln.verdict ? ` v-${ln.verdict}` : ""}" style="left:${l}%;width:${Math.max(0.2, pct(Math.min(ln.end_sec, b)) - l)}%"></div>`;
+      const foc = sel >= 0 && cuts[sel].lines[fi] === ln;
+      html += `<div class="tl-line${ln.removed ? " is-removed" : ln.verdict ? ` v-${ln.verdict}` : ""}${foc ? " is-focus" : ""}" data-tline="${ln.id}" title="${esc(mmss(ln.start_sec))} ${esc(ln.fixed || ln.text)}" style="left:${l}%;width:${Math.max(0.2, pct(Math.min(ln.end_sec, b)) - l)}%"></div>`;
     }
     trans.forEach((tr, i) => {
       const p = pos(tr);
@@ -159,10 +175,11 @@
     added.forEach((ad) => {
       if (ad.end_sec < a || ad.start_sec > b) return;
       const l = pct(ad.start_sec);
-      html += `<div class="tl-cut is-added is-${esc(ad.kind)}" style="left:${l}%;width:${Math.max(0, pct(ad.end_sec) - l)}%" `
+      html += `<div class="tl-cut is-added is-${esc(ad.kind)}" data-added="${ad.id}" style="left:${l}%;width:${Math.max(0, pct(ad.end_sec) - l)}%" `
         + `title="추가한 전환 ${esc(KIND_KO[ad.kind] || ad.kind)} ${mmss(ad.start_sec)}"></div>`;
     });
     track.innerHTML = html;
+    renderStrip();
     renderHead();
   }
 
@@ -170,6 +187,184 @@
     const inView = now >= view[0] && now <= view[1];
     head.hidden = !inView;
     if (inView) head.style.left = `${pct(now)}%`;
+    if (stripHead) {
+      const inStrip = sv && now >= sv[0] && now <= sv[1];
+      stripHead.hidden = !inStrip;
+      if (inStrip) stripHead.style.left = `${spct(now)}%`;
+    }
+  }
+
+  // ------------------------------------------------------------ 대사 스트립: 고른 컷(+앞뒤 여유)을 전체 폭으로, 대사 블록 끌어 고치기
+  const strip = document.getElementById("cut-lstrip");
+  const stripBody = document.getElementById("cut-lstrip-body");
+  const stripCap = document.getElementById("cut-lstrip-cap");
+  const bridge = document.getElementById("cut-bridge");
+  let stripHead = null;
+  let sv = null;            // 스트립에 보이는 구간 [a, b]
+  let svBase = null;        // 확대 안 했을 때 (고른 컷 + 앞뒤 여유)
+  let szoom = null;         // 트랙패드로 확대한 구간 (null = 확대 안 함)
+  let szoomCut = -1;
+  let drag = null;          // {ln, mode: start|end|move, x0, s0, e0, moved, el}
+  const spct = (t) => ((t - sv[0]) / (sv[1] - sv[0])) * 100;
+  const stripTime = (x) => {
+    const r = stripBody.getBoundingClientRect();
+    return sv[0] + ((x - r.left) / Math.max(1, r.width)) * (sv[1] - sv[0]);
+  };
+  // 대사 블록을 겹치지 않게 줄(lane)에 나눈다
+  function lanesOf(list) {
+    const ends = [];
+    return list.map((ln) => {
+      let k = ends.findIndex((e) => e <= ln.start_sec + 0.01);
+      if (k < 0) { k = ends.length; ends.push(0); }
+      ends[k] = ln.end_sec;
+      return k;
+    });
+  }
+  function renderStrip() {
+    if (!strip || drag) return;   // 끄는 중에는 다시 그리지 않는다 (포인터 잡기가 풀림)
+    if (sel < 0) {
+      sv = null;
+      stripBody.innerHTML = '<p class="dim small lstrip-empty">컷을 고르면 그 컷의 대사가 여기에 크게 펼쳐집니다</p>';
+      stripCap.textContent = "";
+      if (bridge) bridge.innerHTML = "";
+      return;
+    }
+    const c = cuts[sel];
+    const pad = clamp((c.end - c.start) * 0.15, 0.5, 3);
+    svBase = [Math.max(R0, c.start - pad), Math.min(R1, c.end + pad)];
+    if (szoomCut !== sel) { szoom = null; szoomCut = sel; }   // 컷이 바뀌면 확대를 푼다
+    sv = szoom ? [Math.max(svBase[0], szoom[0]), Math.min(svBase[1], szoom[1])] : svBase;
+    if (sv[1] - sv[0] < 0.2) { szoom = null; sv = svBase; }
+    const shown = lines.filter((ln) => ln.end_sec > sv[0] && ln.start_sec < sv[1]).sort((a, b) => a.start_sec - b.start_sec);
+    const lane = lanesOf(shown);
+    const nl = Math.max(1, ...lane.map((k) => k + 1));
+    strip.style.setProperty("--lanes", nl);
+    const focusLn = (items(c)[fi] || {}).ln;
+    const step = tickStep(sv[1] - sv[0]);
+    let html = `<div class="ls-out" style="left:0;width:${spct(c.start)}%"></div>`
+      + `<div class="ls-out" style="left:${spct(c.end)}%;right:0"></div>`
+      + `<div class="ls-edge${boundOf(sel) ? " is-movable" : ""}" data-bound="start" style="left:${spct(c.start)}%" title="컷 시작 (수정 모드에서 끌어 옮기기)"></div>`
+      + `<div class="ls-edge${boundOf(sel + 1) ? " is-movable" : ""}" data-bound="end" style="left:${spct(c.end)}%" title="컷 끝 = 다음 컷 시작 (수정 모드에서 끌어 옮기기)"></div>`;
+    for (let t = Math.ceil(sv[0] / step) * step; t <= sv[1]; t += step) {
+      html += `<span class="ls-tick" style="left:${spct(t)}%">${mmss(t).replace(/\.0$/, "")}</span>`;
+    }
+    shown.forEach((ln, i) => {
+      const mine = c.lines.includes(ln);
+      const l = spct(Math.max(ln.start_sec, sv[0]));
+      const w = Math.max(0.6, spct(Math.min(ln.end_sec, sv[1])) - l);
+      const cls = `ls-line${mine ? "" : " is-other"}${ln.removed ? " is-removed" : ln.verdict ? ` v-${ln.verdict}` : ""}`
+        + `${ln === focusLn ? " is-focus" : ""}${ln.added ? " is-added" : ""}`;
+      html += `<div class="${cls}" data-sline="${ln.id}" style="left:${l}%;width:${w}%;top:calc(${lane[i]} * var(--lane-h) + 22px)" `
+        + `title="${esc(mmss(ln.start_sec))}~${esc(mmss(ln.end_sec))} ${esc(ln.fixed || ln.text)}${mine ? "" : " (옆 컷)"}">`
+        + `<span class="ls-h edit-only" data-edge="start"></span><b>${esc(ln.fixed || (translated(ln) ? ln.subtitle : ln.text))}</b>`
+        + `<span class="ls-h edit-only" data-edge="end"></span></div>`;
+    });
+    html += '<div class="ls-head" id="cut-lstrip-head"></div>';
+    stripBody.innerHTML = html;
+    stripHead = document.getElementById("cut-lstrip-head");
+    stripCap.innerHTML = `<b>컷 ${sel + 1}</b> <span class="mono">${mmss(c.start)} ~ ${mmss(c.end)}</span>`
+      + ` <span class="dim">· 대사 ${c.lines.length}줄 · 흐린 블록은 옆 컷 대사</span>`
+      + ` <span class="dim edit-only">· 블록 끝을 끌어 늘리고 줄이기 · 가운데를 끌어 옮기기 (컷 경계에 붙음)</span>`
+      + (szoom ? ` <span class="mono zx">확대 ${((svBase[1] - svBase[0]) / (sv[1] - sv[0])).toFixed(1)}×</span> <button type="button" class="ebtn" data-szoom-reset>전체</button>`
+        : ` <span class="dim">· 핀치로 확대, 두 손가락 좌우로 이동</span>`);
+    // 위 타임라인의 고른 컷 → 아래 스트립을 잇는 띠
+    if (bridge) {
+      const a = clamp(pct(c.start), 0, 100), b = clamp(pct(c.end), 0, 100);
+      bridge.innerHTML = `<svg viewBox="0 0 100 18" preserveAspectRatio="none" aria-hidden="true">`
+        + `<polygon points="${a},0 ${b},0 ${clamp(spct(c.end), 0, 100)},18 ${clamp(spct(c.start), 0, 100)},18"></polygon></svg>`;
+    }
+    renderHead();
+  }
+
+  // 끌기: 컷 경계와 옆 대사 끝에 0.15초 안이면 붙는다
+  function snap(t, ln) {
+    const c = cuts[sel];
+    const marks = [c.start, c.end];
+    for (const x of lines) if (x !== ln && !x.removed) marks.push(x.start_sec, x.end_sec);
+    const tol = (sv[1] - sv[0]) * 0.008 + 0.05;
+    let best = t, d = tol;
+    for (const m of marks) if (Math.abs(m - t) < d) { d = Math.abs(m - t); best = m; }
+    return Math.round(best * 1000) / 1000;
+  }
+  if (strip) {
+    trackpad(stripBody, () => sv || [R0, R1], (a, b) => {
+      if (!svBase || drag) return;
+      const span = clamp(b - a, 0.3, svBase[1] - svBase[0]);
+      if (span >= svBase[1] - svBase[0] - 0.01) szoom = null;
+      else { const lo = clamp(a, svBase[0], svBase[1] - span); szoom = [lo, lo + span]; }
+      renderStrip();
+    }, () => svBase || [R0, R1]);
+    stripCap.addEventListener("click", (e) => {
+      if (!e.target.closest("[data-szoom-reset]")) return;
+      szoom = null; renderStrip(); e.target.blur();
+    });
+    stripBody.addEventListener("pointerdown", (e) => {
+      if (!sv) return;
+      const edge = e.target.closest(".ls-edge.is-movable");
+      if (edge && editing) {   // 컷 경계 끌기 (12-05 컷 이동 자유롭게)
+        e.preventDefault();
+        edge.setPointerCapture(e.pointerId);
+        const ci = edge.dataset.bound === "start" ? sel : sel + 1;
+        drag = { mode: "bound", el: edge, ref: boundOf(ci), ci, x0: e.clientX, moved: false, last: 0 };
+        return;
+      }
+      const blk = e.target.closest("[data-sline]");
+      if (!blk) { seek(stripTime(e.clientX)); return; }
+      const ln = lineById(blk.dataset.sline);
+      const h = e.target.closest("[data-edge]");
+      e.preventDefault();
+      blk.setPointerCapture(e.pointerId);
+      drag = { ln, el: blk, x0: e.clientX, s0: ln.start_sec, e0: ln.end_sec, moved: false,
+               mode: editing ? (h ? h.dataset.edge : "move") : "click", last: 0 };
+    });
+    stripBody.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      if (Math.abs(e.clientX - drag.x0) > 3) drag.moved = true;
+      if (!drag.moved || drag.mode === "click") return;
+      if (drag.mode === "bound") {
+        drag.t = boundClamp(drag.ci, stripTime(e.clientX));
+        drag.el.style.left = `${spct(drag.t)}%`;
+        nowLabel.textContent = `컷 경계 ${mmss(drag.t)} · 놓으면 저장`;
+        const t = Date.now();
+        if (t - drag.last > 200) { drag.last = t; seek(drag.t); }
+        return;
+      }
+      const dt = stripTime(e.clientX) - stripTime(drag.x0);
+      const MIN = 0.2;
+      let s = drag.s0, en = drag.e0;
+      if (drag.mode === "start") s = clamp(snap(drag.s0 + dt, drag.ln), R0, en - MIN);
+      else if (drag.mode === "end") en = clamp(snap(drag.e0 + dt, drag.ln), s + MIN, R1);
+      else {
+        const len = drag.e0 - drag.s0;
+        s = clamp(snap(drag.s0 + dt, drag.ln), R0, R1 - len);
+        en = Math.round((s + len) * 1000) / 1000;
+      }
+      drag.s = s; drag.e = en;
+      const l = spct(Math.max(s, sv[0]));
+      drag.el.style.left = `${l}%`;
+      drag.el.style.width = `${Math.max(0.6, spct(Math.min(en, sv[1])) - l)}%`;
+      nowLabel.textContent = `${mmss(s)} ~ ${mmss(en)} (${(en - s).toFixed(1)}초) · 놓으면 저장`;
+      const t = Date.now();
+      if (t - drag.last > 200) { drag.last = t; seek(drag.mode === "end" ? en : s); }  // 끄는 끝의 화면을 미리보기
+    });
+    const endStrip = () => {
+      const d = drag;
+      drag = null;
+      if (!d) return;
+      if (d.mode === "bound") { if (d.moved && d.t !== undefined) moveBound(d.ref, d.t); else renderStrip(); return; }
+      const c = cuts[sel];
+      if (!d.moved || d.mode === "click") {   // 누르기 = 그 대사 고르고 재생
+        focusLine(d.ln, { play: !editing });  // 수정 모드에서는 재생하지 않고 그 자리로만 (바로 고치게)
+        return;
+      }
+      if (d.s === undefined || (Math.abs(d.s - d.s0) < 0.005 && Math.abs(d.e - d.e0) < 0.005)) { renderStrip(); return; }
+      const restore = d.ln.removed && !d.ln.added  // 지운 대사를 끌어 고치면 되살린다
+        ? saveLine(d.ln, { action: "remove", removed: "0" }, { removed: false }) : Promise.resolve(true);
+      restore.then((ok) => ok && saveLine(d.ln, { action: "time", start_sec: d.s, end_sec: d.e }, { start_sec: d.s, end_sec: d.e }))
+        .then((ok) => { if (ok) nowLabel.textContent = `시간을 고쳤습니다 ${mmss(d.s)} ~ ${mmss(d.e)}`; });
+    };
+    stripBody.addEventListener("pointerup", endStrip);
+    stripBody.addEventListener("pointercancel", () => { drag = null; renderStrip(); });
   }
 
   function setView(a, b) {
@@ -186,7 +381,81 @@
     }
   }
 
+  // ------------------------------------------------------------ 컷 경계 옮기기 (12-05): 큰 타임라인의 전환 표시 · 스트립의 컷 경계를 끈다
+  // 컷 ci 의 시작 경계 → {tr} (감지한 전환) · {added} (사람이 추가한 전환) · null (영상 처음, 못 옮김)
+  function boundOf(ci) {
+    const c = cuts[ci];
+    if (!c) return null;
+    if (c.tr !== null) return { tr: c.tr };
+    if (c.addedId !== null) return { added: c.addedId };
+    return null;
+  }
+  function boundClamp(ci, t) {  // 앞 컷 시작과 뒤 컷 끝 사이 (0.1초 여유)
+    const lo = ci > 0 ? cuts[ci - 1].start + 0.1 : R0;
+    const hi = cuts[ci] ? cuts[ci].end - 0.1 : R1;
+    return Math.round(clamp(t, lo, hi) * 1000) / 1000;
+  }
+  async function moveBound(ref, t) {
+    if (ref.tr !== undefined) {
+      const p = pos(trans[ref.tr]);
+      const ok = await save(ref.tr, { fix: { start_sec: t, end_sec: Math.round((t + (p.end_sec - p.start_sec)) * 1000) / 1000, kind: p.kind } });
+      if (ok) nowLabel.textContent = `전환을 ${mmss(t)}로 옮겼습니다 (⌘Z 되돌리기)`;
+      return ok;
+    }
+    // 사람이 추가한 전환은 지우고 새 자리에 다시 추가 (되돌리기는 한 번에)
+    const old = added.find((x) => String(x.id) === String(ref.added));
+    if (!old) return false;
+    undoing = true;
+    let ok = false, newId = null;
+    try {
+      ok = (await removeAdded(old.id)) && (await addCutAt(t, old.kind));
+      newId = ok ? (added.find((x) => Math.abs(x.start_sec - t) < 0.002) || {}).id : null;
+    } finally { undoing = false; }
+    if (ok && newId != null) {
+      pushUndo("전환 옮기기", () => moveBound({ added: newId }, old.start_sec));
+      nowLabel.textContent = `추가한 전환을 ${mmss(t)}로 옮겼습니다 (⌘Z 되돌리기)`;
+    }
+    return ok;
+  }
+  let tlDrag = null, tlSuppress = false;
+  tl.addEventListener("pointerdown", (e) => {
+    if (!editing) return;
+    const m = e.target.closest(".tl-cut[data-i], .tl-cut[data-added]");
+    if (!m) return;
+    const ref = m.dataset.i !== undefined ? { tr: Number(m.dataset.i) } : { added: m.dataset.added };
+    if (ref.tr !== undefined) {   // 컷을 나누는 전환만 (디졸브 · 전환 아님으로 지운 것은 누르기만)
+      const tr = trans[ref.tr];
+      if ((tr.fix && tr.fix.removed) || pos(tr).kind === "dissolve") return;
+    }
+    const t0 = ref.tr !== undefined ? pos(trans[ref.tr]).start_sec : Number((added.find((x) => String(x.id) === String(ref.added)) || {}).start_sec);
+    const ci = cutAt(t0 + 0.01);
+    m.setPointerCapture(e.pointerId);
+    tlDrag = { m, ref, ci, x0: e.clientX, moved: false, last: 0 };
+  });
+  tl.addEventListener("pointermove", (e) => {
+    if (!tlDrag) return;
+    if (Math.abs(e.clientX - tlDrag.x0) > 3) tlDrag.moved = true;
+    if (!tlDrag.moved) return;
+    const r = tl.getBoundingClientRect();
+    tlDrag.t = boundClamp(tlDrag.ci, view[0] + ((e.clientX - r.left) / r.width) * (view[1] - view[0]));
+    tlDrag.m.style.left = `${pct(tlDrag.t)}%`;
+    nowLabel.textContent = `전환 ${mmss(tlDrag.t)} · 놓으면 저장`;
+    const t = Date.now();
+    if (t - tlDrag.last > 200) { tlDrag.last = t; seek(tlDrag.t); }
+  });
+  tl.addEventListener("pointerup", () => {
+    const d = tlDrag;
+    tlDrag = null;
+    if (!d || !d.moved || d.t === undefined) return;
+    tlSuppress = true;   // 끈 뒤 따라오는 click 은 무시
+    moveBound(d.ref, d.t);
+  });
+  tl.addEventListener("pointercancel", () => { tlDrag = null; renderTimeline(); });
+
   tl.addEventListener("click", (e) => {
+    if (tlSuppress) { tlSuppress = false; return; }
+    const tln = e.target.closest("[data-tline]");
+    if (tln) { const ln = lineById(tln.dataset.tline); if (ln) focusLine(ln); return; }  // 타임라인의 대사 줄 누르기 = 그 대사 고르기
     const mark = e.target.closest(".tl-cut[data-i]");
     if (mark) {   // 전환 → 그 전환에서 시작하는 컷 (디졸브·지운 전환이면 그 전환이 들어 있는 컷)
       const i = Number(mark.dataset.i);
@@ -200,21 +469,49 @@
     seek(t);
   });
 
-  tl.addEventListener("wheel", (e) => {
-    const span = view[1] - view[0];
-    const r = tl.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) {           // 확대·축소: 커서 위치를 고정
+  // ------------------------------------------------------------ 트랙패드 (맥북 기준, 12-05)
+  // 두 손가락 좌우 = 이동 · 위아래 = 페이지 스크롤(가로채지 않음) · 핀치 = 커서 중심 확대·축소(부드럽게).
+  // Chrome·Firefox 는 핀치를 ctrlKey 붙은 wheel 로, Safari 는 gesturestart/change(e.scale)로 보낸다. 마우스: ⌘/Ctrl+휠 확대, Shift+휠 이동
+  const wheelPx = (e, w) => (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? w : 1);
+  let gesturing = false;    // Safari 핀치 중에는 ctrl+wheel 을 무시 (두 번 확대되지 않게)
+  // 요소 하나에 트랙패드 조작을 붙인다. get() = [보이는 a, b], set(a, b) = 바꾸기, full = [최소, 최대]
+  function trackpad(el, get, set, full) {
+    const timeAt = (x) => { const [a, b] = get(); const r = el.getBoundingClientRect(); return a + ((x - r.left) / Math.max(1, r.width)) * (b - a); };
+    const zoomAt = (at, factor) => {
+      const [a, b] = get();
+      const span = b - a, next = span * factor, rel = (at - a) / span;
+      set(at - rel * next, at - rel * next + next);
+    };
+    el.addEventListener("wheel", (e) => {
+      const r = el.getBoundingClientRect();
+      const k = wheelPx(e, r.width);
+      if (e.ctrlKey || e.metaKey) {          // 핀치 · ⌘/Ctrl+휠: 확대·축소
+        e.preventDefault();
+        if (gesturing) return;
+        zoomAt(timeAt(e.clientX), clamp(Math.exp(e.deltaY * k * 0.01), 0.5, 2));
+        return;
+      }
+      const dx = e.deltaX * k, dy = e.deltaY * k;
+      const d = Math.abs(dx) > Math.abs(dy) ? dx : e.shiftKey ? dy : 0;
+      if (!d) return;                        // 세로 쓸기는 페이지 스크롤
+      e.preventDefault();                    // 가로 쓸기: 이동 (브라우저 뒤로 가기 막음)
+      const [a, b] = get();
+      const [lo, hi] = full();
+      if (b - a >= hi - lo - 0.01) return;   // 전체가 보이면 옮길 곳이 없다
+      const dt = (d / r.width) * (b - a);
+      set(a + dt, b + dt);
+    }, { passive: false });
+    let g = null;
+    el.addEventListener("gesturestart", (e) => { e.preventDefault(); gesturing = true; const [a, b] = get(); g = { span: b - a, at: timeAt(e.clientX) }; });
+    el.addEventListener("gesturechange", (e) => {
       e.preventDefault();
-      const at = view[0] + ((e.clientX - r.left) / r.width) * span;
-      const next = span * (e.deltaY < 0 ? 1 / 1.3 : 1.3);
-      const rel = (at - view[0]) / span;
-      setView(at - rel * next, at - rel * next + next);
-    } else if (span < R1 - R0 - 0.01) {     // 확대한 상태에서만 휠로 좌우 이동 (아니면 페이지 스크롤)
-      e.preventDefault();
-      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      setView(view[0] + (d / r.width) * span, view[1] + (d / r.width) * span);
-    }
-  }, { passive: false });
+      if (!g || !e.scale) return;
+      const [a, b] = get();
+      zoomAt(g.at, (g.span / e.scale) / (b - a));
+    });
+    el.addEventListener("gestureend", (e) => { e.preventDefault(); gesturing = false; g = null; });
+  }
+  trackpad(tl, () => view, (a, b) => { setFit(false); setView(a, b); }, () => [R0, R1]);
 
   studio.querySelectorAll("[data-zoom]").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.zoom === "fit") { toggleFit(); b.blur(); return; }
@@ -312,27 +609,40 @@
     const tr = translated(ln);
     const main = ln.fixed || (tr ? ln.subtitle : ln.text);
     const origTag = tr ? `원문 (${esc(ln.language)})` : "ASR 원문";
-    const text = `<p class="line-src">${ln.added ? '<span class="tag is-added">사람이 추가</span> ' : ""}${esc(main)}</p>`
+    const tags = (ln.added ? '<span class="tag is-added">사람이 추가</span> ' : "")
+      + (ln.removed ? `<span class="tag is-removed">${ln.merged_into ? "앞 대사에 합침" : "지움"}</span><span class="dim small edit-only"> 눌러서 고치면 되살아남</span> ` : "")
+      + (!ln.added && (ln.start_sec !== ln.asr_start || ln.end_sec !== ln.asr_end) ? '<span class="tag is-moved">시간 고침</span> ' : "");
+    const text = `<p class="line-src">${tags}${esc(main)}</p>`
       + (ln.fixed || tr ? `<div class="line-asr"><span class="tag">${origTag}</span><span>${esc(ln.text)}</span></div>` : "")
       + (ln.fixed && tr ? `<div class="line-asr"><span class="tag">번역</span><span>${esc(ln.subtitle)}</span></div>` : "")
       + (!tr && ln.subtitle ? `<div class="line-asr"><span class="tag">화면 자막</span><span>${esc(ln.subtitle)}</span></div>` : "");
+    const timeRow = ["start", "end"].map((k) => {
+      const v = k === "start" ? ln.start_sec : ln.end_sec;
+      return `<label class="time-field"><span class="dim">${k === "start" ? "시작" : "끝"}</span>`
+        + `<input type="number" step="0.1" min="0" data-time="${k}" value="${v.toFixed(2)}" aria-label="${k === "start" ? "시작" : "끝"} 초">`
+        + `<button type="button" class="ebtn" data-time-now="${k}" title="재생 위치로">재생 위치</button></label>`;
+    }).join("");
     const editor = editingLine === ln.id
       ? `<div class="edit-box"><textarea rows="2" data-text="${ln.id}">${esc(main)}</textarea>`
+        + `<div class="time-row">${timeRow}${!ln.added && (ln.start_sec !== ln.asr_start || ln.end_sec !== ln.asr_end)
+          ? `<button type="button" class="ebtn" data-time-reset title="ASR 시간 ${mmss(ln.asr_start)}~${mmss(ln.asr_end)}">ASR 시간으로</button>` : ""}</div>`
         + `<div class="edit-actions"><span class="dim small">Enter 저장(통과로) · Esc 닫기</span><span class="edit-buttons">`
         + `${ln.fixed ? `<button type="button" class="btn small ghost" data-revert="${ln.id}">${tr ? "번역으로" : "원문으로"}</button>` : ""}`
         + `<button type="button" class="btn small" data-save="${ln.id}">저장</button></span></div></div>`
       : "";
-    return `<li class="review-item review-line${focus ? " is-focus" : ""}${ln.verdict ? ` is-${ln.verdict}` : ""}" data-line="${ln.id}">`
+    return `<li class="review-item review-line${focus ? " is-focus" : ""}${ln.verdict ? ` is-${ln.verdict}` : ""}${ln.removed ? " is-removed" : ""}" data-line="${ln.id}">`
       + `<button type="button" class="ebtn mono" data-play-line="${ln.id}" title="이 대사만 재생">${mmss(ln.start_sec)}</button>`
       + `<div class="line-body">${text}`
       + `${speakerHtml(ln)}${editor}</div>`
-      + `<span class="review-verdict edit-only"><button type="button" class="vbtn v-pass" data-line-verdict="pass" aria-pressed="${ln.verdict === "pass"}">통과</button>`
-      + `<button type="button" class="vbtn v-fail" data-line-verdict="fail" aria-pressed="${ln.verdict === "fail"}">불통</button>`
-      + `<button type="button" class="ebtn" data-edit-line="${ln.id}" title="문장 고치기 (e)">고치기</button>`
-      + `${ln.added ? `<button type="button" class="ebtn" data-remove-added="${ln.id}" title="추가한 대사 지우기">지우기</button>` : ""}</span></li>`;
+      + `<span class="review-verdict edit-only"><button type="button" class="vbtn v-pass" data-line-verdict="pass" aria-pressed="${ln.verdict === "pass"}" title="통과 (2, 다시 누르면 지움)">통과</button>`
+      + `<button type="button" class="ebtn" data-edit-line="${ln.id}" title="문장 · 시간 고치기 (e)">고치기</button>`
+      + `${ln.added ? "" : `<button type="button" class="ebtn" data-merge title="다음 대사를 이 대사에 붙이기 (다음 대사는 지움 표시)">다음과 합치기</button>`}`
+      + `${ln.added ? `<button type="button" class="ebtn" data-remove-added="${ln.id}" title="추가한 대사 지우기">지우기</button>`
+        : `<button type="button" class="ebtn" data-remove title="${ln.removed ? "지움 표시 풀기" : "지움 표시 (분석 결과는 그대로)"}">${ln.removed ? "되살리기" : "지우기"}</button>`}</span></li>`;
   }
 
   function renderSel() {
+    if (typeof renderStrip === "function") renderStrip();
     selEl("empty").hidden = sel >= 0;
     selBody.hidden = sel < 0;
     if (sel < 0) { selEl("pos").textContent = ""; return; }
@@ -361,17 +671,42 @@
     fx.hidden = !(tr && tr.fix);
     meta.querySelector('[data-edit="clear"]').hidden = !(tr && tr.fix);
     meta.querySelectorAll(".vbtn").forEach((b) => b.setAttribute("aria-pressed", String(!!tr && b.dataset.verdict === tr.verdict)));
-    meta.classList.toggle("is-focus", !!tr && fi === 0);
+
     meta.classList.toggle("is-pass", !!tr && tr.verdict === "pass");
+    selBox.classList.toggle("is-pass", !!tr && tr.verdict === "pass");  // 전환 맞음이면 칸 전체를 초록으로 (12-05)
+    if (strip) strip.classList.toggle("is-pass", !!tr && tr.verdict === "pass");
     meta.classList.toggle("is-fail", !!tr && tr.verdict === "fail");
     renderFaces(c);
     renderVoices(c);
-    const off = tr ? 1 : 0;
-    selEl("lines-n").textContent = `${c.lines.length}줄`;
-    lineList.innerHTML = c.lines.length ? c.lines.map((ln, j) => lineHtml(ln, fi === j + off)).join("")
-      : '<li class="dim small">이 컷에는 대사가 없습니다.</li>';
+    const pp = document.getElementById("cut-people-pos");
+    if (pp) pp.textContent = `${sel + 1} / ${cuts.length} · ${mmss(c.start)} ~ ${mmss(c.end)}`;
+    // 고른 대사 하나만 아래 편집 칸에 (수정 모드면 문장·시간 칸이 늘 열려 있다)
+    const fl = c.lines[fi] || null;
+    editingLine = editing && fl ? fl.id : null;
+    selEl("lines-n").textContent = c.lines.length ? `대사 ${c.lines.length}줄${fl ? ` 중 ${fi + 1}번째` : ""}` : "대사 없음";
+    lineList.innerHTML = fl ? lineHtml(fl, true)
+      : `<li class="dim small">이 컷에는 대사가 없습니다${editing ? " · 재생하며 [ 시작 · ] 끝으로 추가" : ""}.</li>`;
     const ta = lineList.querySelector("textarea[data-text]");
-    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    if (ta && wantFocus) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    wantFocus = false;
+  }
+
+  // 대사 하나 고르기 (타임라인 · 스트립에서 누를 때): 그 대사가 든 컷으로 옮기고 그 대사를 고른다
+  function focusLine(ln, { play = false } = {}) {
+    const ci = cuts.findIndex((c) => c.lines.includes(ln));
+    if (ci < 0) return;
+    if (ci !== sel) { select(ci, { move: false }); }
+    fi = cuts[ci].lines.indexOf(ln);
+    renderSel();
+    renderTimeline();
+    if (play) playRange(Math.max(R0, ln.start_sec - 0.2), ln.end_sec + 0.2);
+    else seek(ln.start_sec);
+    if (ln.removed) {  // 지운 대사를 누르면 바로 고치기: 수정 모드를 켜고 문장 칸에 커서 (저장하면 되살아남, 12-05)
+      if (!editing) setMode(true);
+      wantFocus = true;
+      renderSel();
+      nowLabel.textContent = "지운 대사입니다. 고쳐서 저장(Enter)하면 되살아납니다";
+    }
   }
 
   function focusItem() {
@@ -416,7 +751,7 @@
 
   // 재생이 다음 컷으로 넘어가면 칸(대사·목소리)도 그 컷으로. 문장을 고치는 중이면 따라가지 않는다
   function follow() {
-    if (editingLine !== null || !cuts.length) return;
+    if (lineList.contains(document.activeElement) || !cuts.length) return;  // 문장을 쓰는 중이면 따라가지 않는다
     const ci = cutAt(now);
     if (ci === sel) return;
     sel = ci;
@@ -427,8 +762,8 @@
 
   // 다음·이전 컷: 대사가 있고 거르기에 맞는 컷만. 아직 고른 컷이 없으면 지금 위치 기준
   function step(dir) {
-    const ok = cuts.map((c, i) => (c.lines.length && matches(c) ? i : -1)).filter((i) => i >= 0);
-    if (!ok.length) { nowLabel.textContent = lines.length ? "거르기에 맞는 컷이 없습니다" : "대사가 있는 컷이 없습니다"; return; }
+    const ok = cuts.map((c, i) => (matches(c) ? i : -1)).filter((i) => i >= 0);
+    if (!ok.length) { nowLabel.textContent = "거르기에 맞는 컷이 없습니다"; return; }
     const cur = sel >= 0 ? sel : cutAt(now) - (dir > 0 ? 0.5 : -0.5);
     const i = dir > 0 ? ok.find((x) => x > cur) : [...ok].reverse().find((x) => x < cur);
     if (i === undefined) { nowLabel.textContent = dir > 0 ? "마지막 컷입니다" : "첫 컷입니다"; return; }
@@ -542,29 +877,39 @@
     ["toggle", "around", "rate", "mute"].forEach((a) => { btn(a).disabled = true; });
   }
 
-  const controls = { prev: () => step(-1), next: () => step(1), toggle, around: playAround, rate: cycleRate, mute: toggleMute };
+  const controls = { prev: () => step(-1), next: () => step(1), toggle, around: playAround, rate: cycleRate, mute: toggleMute,
+    addcut: () => (editing ? addHere() : (nowLabel.textContent = "수정 모드(q)에서 컷을 나눌 수 있습니다")) };
   Object.entries(controls).forEach(([act, fn]) => btn(act).addEventListener("click", (e) => {
     fn();
     e.currentTarget.blur();  // 버튼에 포커스가 남으면 키 단축키가 버튼 쪽으로 간다
   }));
 
   document.addEventListener("keydown", (e) => {
+    // 입력칸에서는 그쪽 기본 동작(입력 · 글자 되돌리기)을 그대로 둔다
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    if ((e.metaKey || e.ctrlKey) && e.code === "KeyZ" && !e.shiftKey && !e.altKey) {  // ⌘Z 되돌리기 (수정 모드)
+      if (!editing) return;
+      e.preventDefault();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      undo();
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    // 링크·버튼·입력칸에 포커스가 있으면 그쪽 기본 동작(이동·제출·입력)을 그대로 둔다
-    if (e.target.closest("a, button, summary, input, textarea, select, [contenteditable], [role=button]")) return;
+    // 링크·버튼에 포커스가 있으면 그쪽 기본 동작(이동·제출)을 그대로 둔다
+    if (e.target.closest("a, button, summary, [role=button]")) return;
     // 한글 입력 상태에서도 되게 e.key 대신 e.code
     const acts = {
       ArrowLeft: () => step(-1), ArrowRight: () => step(1), ArrowUp: () => moveFocus(-1), ArrowDown: () => moveFocus(1),
       Space: toggle, Enter: playAround, KeyS: cycleRate, KeyV: toggleMute, KeyF: toggleFit, Comma: () => nudge(-FRAME), Period: () => nudge(FRAME),
       KeyQ: () => setMode(!editing),
     };
-    const editActs = {
-      Digit1: () => judgeFocused("pass"), Digit2: () => judgeFocused("fail"), Digit0: () => judgeFocused(null),
-      KeyE: editFocused, KeyM: () => editSel("move"), KeyK: () => editSel("kind"), KeyX: () => editSel("remove"), KeyA: addHere,
-      KeyD: deleteHere, Delete: deleteHere, Backspace: deleteHere,
-      BracketLeft: () => markLine("start"), BracketRight: () => markLine("end"),
-    };
+    // 1 = 지금 컷 전환 맞음, 2 = 고른 대사 통과 (12-05: 불통·틀림은 쓰지 않아 키에서 뺌), 0 = 고른 칸 판정 지우기, A = 여기서 컷 나누기
+    const editActs = { Digit1: judgeCut, Digit2: judgeLine, Digit0: () => judgeFocused(null), KeyA: addHere,
+      KeyM: () => editSel("move"), KeyK: () => editSel("kind"), KeyX: () => editSel("remove"),
+      KeyE: editFocused, KeyD: deleteFocused, Delete: deleteFocused, Backspace: deleteFocused,
+      BracketLeft: () => markLine("start"), BracketRight: () => markLine("end") };
     if (editing) Object.assign(acts, editActs);
+    else if (e.code === "Digit1" || e.code === "Digit2") nowLabel.textContent = "수정 모드(q)를 켜면 1 · 2 로 통과를 매깁니다";
     const act = acts[e.code];
     if (!act) return;
     e.preventDefault();
@@ -588,16 +933,13 @@
 
   function showSummary(s) {
     if (!s) return;
-    summaryEl.innerHTML = `컷 ${s.pass + s.fail}/${s.total} · <span class="v-pass">통과 ${s.pass}</span> · `
-      + `<span class="v-fail">불통 ${s.fail}</span> · <span class="gold">고침 ${s.fixed || 0} · 추가 ${s.added || 0}</span>`;
+    summaryEl.innerHTML = `전환 ${s.pass}/${s.total} · <span class="v-pass">맞음 ${s.pass}</span> · <span class="gold">고침 ${s.fixed || 0} · 추가 ${s.added || 0}</span>`;
   }
 
   function showLineSummary() {
     const pass = lines.filter((x) => x.verdict === "pass").length;
-    const fail = lines.filter((x) => x.verdict === "fail").length;
-    lineSummaryEl.innerHTML = `대사 ${pass + fail}/${lines.length} · <span class="v-pass">통과 ${pass}</span> · `
-      + `<span class="v-fail">불통 ${fail}</span> · <span class="gold">고침 ${lines.filter((x) => x.fixed).length}`
-      + ` · 추가 ${lines.filter((x) => x.added).length}</span>`;
+    lineSummaryEl.innerHTML = `대사 ${pass}/${lines.length} · <span class="v-pass">통과 ${pass}</span> · <span class="gold">고침 ${lines.filter((x) => x.fixed).length}`
+      + ` · 추가 ${lines.filter((x) => x.added).length} · 지움 ${lines.filter((x) => x.removed).length}</span>`;
   }
 
   function fixText(fix) {
@@ -635,6 +977,10 @@
       tr.fix = res.fix;   // 서버가 채운 값 (원래와 같으면 null)
       repaint(i, keepAt);
       showSummary(res.summary);
+      const back = {};
+      if ("verdict" in fields) back.verdict = prev.verdict;
+      if ("fix" in fields) back.fix = prev.fix;
+      pushUndo("verdict" in fields ? "컷 통과·불통" : "전환 고치기", () => save(i, back));
     } catch (err) {
       Object.assign(tr, prev);
       repaint(i, keepAt);
@@ -647,7 +993,8 @@
   // 대사 하나 저장 (action: verdict · save · revert · speaker). 먼저 그리고, 실패하면 되돌린다
   // 저장했으면 true, 실패했으면 false (되돌리기 → 통과처럼 차례로 저장할 때 앞이 실패하면 멈춘다)
   async function saveLine(ln, fields, optimistic = {}) {
-    const prev = { verdict: ln.verdict, fixed: ln.fixed, human_speaker: ln.human_speaker, text: ln.text };
+    const prev = { verdict: ln.verdict, fixed: ln.fixed, human_speaker: ln.human_speaker, text: ln.text,
+      start_sec: ln.start_sec, end_sec: ln.end_sec, removed: ln.removed, merged_into: ln.merged_into };
     Object.assign(ln, optimistic);
     renderSel(); renderTimeline(); showLineSummary();
     try {
@@ -657,7 +1004,7 @@
       const r = res.review || {};
       ln.verdict = r.verdict || null;
       ln.fixed = ln.added ? null : r.text || null;  // 추가한 대사는 문장 자체를 고친다
-      if (ln.added) ln.text = res.text;
+      if (ln.added) { ln.text = res.text; ln.start_sec = res.start_sec; ln.end_sec = res.end_sec; } else applyReview(ln, r);
       ln.human_speaker = r.speaker || null;
     } catch (err) {
       Object.assign(ln, prev);
@@ -665,8 +1012,110 @@
       renderSel(); renderTimeline(); showLineSummary();
       return false;
     }
+    if (ln.start_sec !== prev.start_sec) relayout(ln);  // 시간이 바뀌면 컷을 다시 나눈다
     renderSel(); renderTimeline(); showLineSummary();
+    if (!undoing) {
+      const top = undoStack[undoStack.length - 1];
+      if (top && top.ln === ln && Date.now() - top.t < 1500) top.t = Date.now();
+      else pushUndo(LINE_ACT[fields.action] || "대사 저장", () => restoreLine(ln, prev), ln);
+    }
     return true;
+  }
+  const LINE_ACT = { verdict: "통과·불통", save: "문장 고치기", revert: "원문으로", speaker: "말한 사람", time: "시간 고치기", remove: "지우기" };
+
+  // 대사를 예전 모습(prev)으로: 다른 칸만 차례로 저장한다 (되돌리기)
+  async function restoreLine(ln, prev) {
+    if (!!ln.removed !== !!prev.removed
+        && !(await saveLine(ln, { action: "remove", removed: prev.removed ? "1" : "0" }, { removed: !!prev.removed }))) return false;
+    if (Math.abs(ln.start_sec - prev.start_sec) > 0.0005 || Math.abs(ln.end_sec - prev.end_sec) > 0.0005) {
+      const asr = !ln.added && prev.start_sec === ln.asr_start && prev.end_sec === ln.asr_end;  // ASR 시간이었으면 고친 시간을 지운다
+      const f = asr ? { action: "time", start_sec: "", end_sec: "" } : { action: "time", start_sec: prev.start_sec, end_sec: prev.end_sec };
+      if (!(await saveLine(ln, f, { start_sec: prev.start_sec, end_sec: prev.end_sec }))) return false;
+    }
+    if (ln.added ? ln.text !== prev.text : (ln.fixed || null) !== (prev.fixed || null)) {
+      const f = ln.added || prev.fixed ? { action: "save", text: ln.added ? prev.text : prev.fixed } : { action: "revert", asr_text: ln.text };
+      if (!(await saveLine(ln, f, ln.added ? { text: prev.text } : { fixed: prev.fixed || null }))) return false;
+    }
+    if ((ln.verdict || null) !== (prev.verdict || null)
+        && !(await saveLine(ln, { action: "verdict", verdict: prev.verdict || "" }, { verdict: prev.verdict || null }))) return false;
+    if ((ln.human_speaker || "") !== (prev.human_speaker || "")
+        && !(await saveLine(ln, { action: "speaker", speaker: prev.human_speaker || "" }, { human_speaker: prev.human_speaker || null }))) return false;
+    return true;
+  }
+
+  // ------------------------------------------------------------ 되돌리기 (⌘Z / Ctrl+Z, 수정 모드). 저장한 것을 거꾸로 다시 저장한다
+  const undoStack = [];
+  let undoing = false;
+  function pushUndo(label, fn, ln = null) {
+    if (undoing) return;
+    undoStack.push({ label, fn, ln, t: Date.now() });
+    if (undoStack.length > 100) undoStack.shift();
+  }
+  async function undo() {
+    const u = undoStack.pop();
+    if (!u) { nowLabel.textContent = "되돌릴 것이 없습니다"; return; }
+    if (undoing) { undoStack.push(u); return; }
+    undoing = true;
+    try {
+      const ok = await u.fn();
+      if (ok !== false) nowLabel.textContent = `되돌렸습니다: ${u.label}`;
+      else undoStack.push(u);  // 실패하면 다시 시도할 수 있게 남긴다
+    } finally {
+      undoing = false;
+    }
+  }
+
+  // api 검수 값 → 대사 (시간은 고친 것이 없으면 ASR 시간)
+  function applyReview(ln, r) {
+    ln.start_sec = r.start_sec != null ? r.start_sec : ln.asr_start;
+    ln.end_sec = r.end_sec != null ? r.end_sec : ln.asr_end;
+    ln.removed = !!r.removed;
+    ln.merged_into = r.merged_into || null;
+  }
+  function relayout(ln) {
+    lines.sort((a, b) => a.start_sec - b.start_sec);
+    buildCuts();
+    sel = Math.max(0, cuts.findIndex((c) => c.lines.includes(ln)));
+    fi = Math.max(0, items(cuts[sel]).findIndex((it) => it.ln === ln));
+  }
+
+  // 문장 칸의 시간 → 저장 (바뀐 것만). 실패하면 false
+  async function saveTime(ln) {
+    const box = lineList.querySelector(".edit-box");
+    if (!box) return true;
+    const val = (k) => Math.round(Number(box.querySelector(`[data-time="${k}"]`).value) * 1000) / 1000;
+    const s = val("start"), e = val("end");
+    if (!(s >= 0) || !(e > s)) { nowLabel.textContent = "끝 시간은 시작보다 뒤여야 합니다"; return false; }
+    if (Math.abs(s - ln.start_sec) < 0.005 && Math.abs(e - ln.end_sec) < 0.005) return true;
+    return saveLine(ln, { action: "time", start_sec: s, end_sec: e }, { start_sec: s, end_sec: e });
+  }
+
+  async function mergeNext(ln) {
+    const snap = (x) => ({ verdict: x.verdict, fixed: x.fixed, text: x.text, human_speaker: x.human_speaker,
+      start_sec: x.start_sec, end_sec: x.end_sec, removed: x.removed });
+    const before = lines.filter((x) => !x.added).map((x) => [x, snap(x)]);
+    let mergedLn = null;
+    try {
+      const res = await post(data.line_url.replace("/lines/0/", `/lines/${ln.id}/`), { action: "merge" });
+      for (const k of ["line", "merged"]) {
+        const x = lineById(res[k].id);
+        if (k === "merged") mergedLn = x;
+        const r = res[k].review || {};
+        x.fixed = r.text || null;
+        x.verdict = r.verdict || null;
+        applyReview(x, r);
+      }
+    } catch (err) {
+      nowLabel.textContent = `합치기 실패: ${err.message}`;
+      return;
+    }
+    editingLine = null;
+    relayout(ln);
+    renderSel(); renderTimeline(); showLineSummary();
+    nowLabel.textContent = "다음 대사를 이 대사에 합쳤습니다 (⌘Z 되돌리기)";
+    const prevA = (before.find(([x]) => x === ln) || [])[1];
+    const prevB = (before.find(([x]) => x === mergedLn) || [])[1];
+    pushUndo("합치기", async () => (await restoreLine(mergedLn, prevB)) && restoreLine(ln, prevA));
   }
 
   // 고른 항목(컷 또는 대사)에 통과·불통. 매기면 다음 항목, 마지막이면 다음 컷
@@ -689,11 +1138,28 @@
     nowLabel.textContent = `${msg} · 그 칸으로 돌아왔습니다`;
   }
 
+  // 1: 지금 고른 컷의 시작 전환을 맞음으로 (다시 누르면 지움). 컷 탭이면 다음 컷으로
+  function judgeCut() {
+    if (sel < 0) return;
+    const tr = cuts[sel].tr;
+    if (tr === null) { nowLabel.textContent = "이 컷은 영상 처음(또는 추가한 전환)에서 시작해 판정할 전환이 없습니다"; return; }
+    const v = trans[tr].verdict === "pass" ? null : "pass";
+    save(tr, { verdict: v });
+
+  }
+  // 2: 고른 대사 통과 → 다음 대사 (마지막이면 다음 컷)
+  function judgeLine() {
+    const it = sel >= 0 ? items(cuts[sel])[fi] : null;
+    if (!it) { nowLabel.textContent = "통과할 대사를 누르거나 ↑ ↓ 로 고르세요"; return; }
+    judgeFocused(it.ln.verdict === "pass" ? null : "pass");
+  }
+
   function editFocused() {
     if (sel < 0) return;
     const it = items(cuts[sel])[fi];
     if (!it || it.kind !== "line") { nowLabel.textContent = "고칠 대사를 ↑ ↓ 로 고르세요"; return; }
-    editingLine = it.ln.id;
+    if (!editing) { nowLabel.textContent = "수정 모드(q)를 켜면 고칠 수 있습니다"; return; }
+    wantFocus = true;
     renderSel();
   }
 
@@ -729,32 +1195,50 @@
     const sp = newBox.querySelector("[data-new-speaker]");
     const fields = { start_sec: draft.start, text, speaker: sp ? sp.value : "" };
     if (draft.end !== null) fields.end_sec = draft.end;
+    const ln = await addLine(fields);
+    if (!ln) return;
+    draft = null;
+    renderDraft();
+    pushUndo("대사 추가", () => removeAddedLine(ln));
+  }
+  // 대사 추가 (26번) → 목록에 넣고 그 칸을 고른다. 실패하면 null
+  async function addLine(fields) {
+    let ln;
     try {
-      const ln = await post(data.line_add_url, fields);
-      lines.push(ln);
-      lines.sort((a, b) => a.start_sec - b.start_sec);
-      draft = null;
-      renderDraft();
-      buildCuts();
-      sel = cutAt(ln.start_sec);
-      fi = items(cuts[sel]).findIndex((it) => it.ln === ln);
-      renderSel(); renderTimeline(); showLineSummary();
-      nowLabel.textContent = `대사를 추가했습니다 (${mmss(ln.start_sec)})`;
+      ln = await post(data.line_add_url, fields);
     } catch (err) {
       nowLabel.textContent = `추가 실패: ${err.message}`;
+      return null;
     }
+    lines.push(ln);
+    lines.sort((a, b) => a.start_sec - b.start_sec);
+    buildCuts();
+    sel = Math.max(0, cuts.findIndex((c) => c.lines.includes(ln)));
+    fi = Math.max(0, items(cuts[sel]).findIndex((it) => it.ln === ln));
+    renderSel(); renderTimeline(); showLineSummary();
+    nowLabel.textContent = `대사를 추가했습니다 (${mmss(ln.start_sec)})`;
+    return ln;
   }
-  async function removeAdded(ln) {
+  async function removeAddedLine(ln) {
     try {
       await post(data.line_added_url.replace("/added/0/", `/added/${ln.added}/`), { action: "remove" });
     } catch (err) {
       nowLabel.textContent = `지우기 실패: ${err.message}`;
-      return;
+      return false;
     }
     lines.splice(lines.indexOf(ln), 1);
     editingLine = null;
-    buildCuts(); renderSel(); renderTimeline(); showLineSummary();
-    nowLabel.textContent = "추가한 대사를 지웠습니다";
+    buildCuts();
+    if (sel >= cuts.length) sel = cuts.length - 1;
+    fi = clamp(fi, 0, Math.max(0, items(cuts[sel]).length - 1));
+    renderSel(); renderTimeline(); showLineSummary();
+    nowLabel.textContent = "추가한 대사를 지웠습니다 (⌘Z 되돌리기)";
+    // 되돌리기: 같은 시간·문장·말한 사람으로 다시 추가 (번호는 새로)
+    pushUndo("추가한 대사 지우기", async () => {
+      const back = await addLine({ start_sec: ln.start_sec, end_sec: ln.end_sec, text: ln.text, speaker: ln.human_speaker || "" });
+      if (back && ln.verdict !== back.verdict) await saveLine(back, { action: "verdict", verdict: ln.verdict || "" }, { verdict: ln.verdict });
+    });
+    return true;
   }
   if (newBox) {
     newBox.addEventListener("click", (e) => {
@@ -775,6 +1259,9 @@
     const ta = lineList.querySelector(`textarea[data-text="${id}"]`);
     const text = ta ? ta.value.trim() : "";
     if (!ln || !text) return;
+    // 지운 대사를 고쳐 저장하면 되살린다 (12-05: 컷 경계가 애매해 지웠던 대사를 다시 고쳐 쓰기)
+    if (ln.removed && !(await saveLine(ln, { action: "remove", removed: "0" }, { removed: false }))) return;
+    if (!(await saveTime(ln))) return;  // 시간 먼저 (실패하면 문장도 저장 안 함)
     editingLine = null;
     if (ln.added) {  // 사람이 추가한 대사: 문장을 바로 고친다 (원문이 없음)
       if (text === ln.text) return saveLine(ln, { action: "verdict", verdict: "pass" }, { verdict: "pass" });
@@ -789,10 +1276,12 @@
   }
 
   lineList.addEventListener("keydown", (e) => {
-    const ta = e.target.closest("textarea[data-text]");
+    if (e.target.closest("button")) return;  // 버튼은 버튼대로
+    const box = e.target.closest(".edit-box");  // 문장 칸이나 시간 칸에서 Enter 저장 · Esc 닫기
+    const ta = box && box.querySelector("textarea[data-text]");
     if (!ta) return;
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); saveText(ta.dataset.text); }
-    if (e.key === "Escape") { e.preventDefault(); editingLine = null; renderSel(); }
+    if (e.key === "Escape") { e.preventDefault(); e.target.blur(); renderSel(); }  // 문장 칸에서 나가기 (고친 것은 버림)
   });
 
   lineList.addEventListener("change", (e) => {
@@ -814,14 +1303,15 @@
   lineList.addEventListener("click", (e) => {
     const li = e.target.closest("li[data-line]");
     if (!li) return;
+    const btnEl = e.target.closest("button");
+    if (btnEl) btnEl.blur();  // 누른 뒤 ⌫ · ⌘Z 가 버튼이 아니라 검수 키로 가게
     const ln = lineById(li.dataset.line);
-    const off = cuts[sel].tr !== null ? 1 : 0;
-    const j = cuts[sel].lines.indexOf(ln) + off;
+    const j = cuts[sel].lines.indexOf(ln);
     const play = e.target.closest("[data-play-line]");
     if (play) { fi = j; renderSel(); playRange(Math.max(R0, ln.start_sec - 0.2), ln.end_sec + 0.2); play.blur(); return; }
-    if (e.target.closest("textarea, select")) return;
-    const sv = e.target.closest("[data-save]");
-    if (sv) return saveText(sv.dataset.save);
+    if (e.target.closest("textarea, select, input")) return;
+    const saveBtn = e.target.closest("[data-save]");
+    if (saveBtn) return saveText(saveBtn.dataset.save);
     const rv = e.target.closest("[data-revert]");
     if (rv) { editingLine = null; return saveLine(ln, { action: "revert", asr_text: ln.text }, { fixed: null }); }
     if (!editing) { fi = j; renderSel(); return; }
@@ -833,8 +1323,24 @@
       vb.blur();
       return;
     }
-    if (e.target.closest("[data-edit-line]")) { fi = j; editingLine = ln.id; renderSel(); return; }
-    if (e.target.closest("[data-remove-added]")) { removeAdded(ln); return; }
+    if (e.target.closest("[data-edit-line]")) { fi = j; wantFocus = true; renderSel(); return; }
+    if (e.target.closest("[data-remove-added]")) { removeAddedLine(ln); return; }
+    if (e.target.closest("[data-remove]")) {
+      fi = j;
+      saveLine(ln, { action: "remove", removed: ln.removed ? "0" : "1" }, { removed: !ln.removed });
+      return;
+    }
+    if (e.target.closest("[data-merge]")) { fi = j; mergeNext(ln); return; }
+    const tn = e.target.closest("[data-time-now]");
+    if (tn) {
+      const inp = lineList.querySelector(`[data-time="${tn.dataset.timeNow}"]`);
+      if (inp) inp.value = (Math.round(now * 1000) / 1000).toFixed(2);
+      return;
+    }
+    if (e.target.closest("[data-time-reset]")) {
+      saveLine(ln, { action: "time", start_sec: "", end_sec: "" }, { start_sec: ln.asr_start, end_sec: ln.asr_end });
+      return;
+    }
     if (fi !== j) { fi = j; renderSel(); }
   });
 
@@ -867,21 +1373,26 @@
       : '<li class="dim small">없음</li>';
   }
 
-  async function addHere() {
+  async function addHere() { return addCutAt(Math.round(now * 1000) / 1000, "cut"); }
+  async function addCutAt(t, kind) {
     try {
-      const res = await post(data.add_url, { start_sec: (Math.round(now * 1000) / 1000).toString(), kind: "cut" });
+      const res = await post(data.add_url, { start_sec: t.toString(), kind });
       added.push({ id: res.id, start_sec: res.start_sec, end_sec: res.end_sec, kind: res.kind });
       added.sort((x, y) => x.start_sec - y.start_sec);
       renderAdded();
       repaint(undefined, now);
       showSummary(res.summary);
       nowLabel.textContent = `${mmss(res.start_sec)}에 전환을 추가했습니다`;
+      pushUndo("전환 추가", () => removeAdded(res.id));
+      return true;
     } catch (err) {
       nowLabel.textContent = `추가 실패: ${err.message}`;
+      return false;
     }
   }
 
   async function removeAdded(id) {
+    const old = added.find((x) => String(x.id) === String(id));
     try {
       const res = await post(data.added_remove_url.replace("/added/0/", `/added/${id}/`), {});
       added.splice(added.findIndex((x) => x.id === res.id), 1);
@@ -889,12 +1400,25 @@
       repaint(undefined, now);
       showSummary(res.summary);
       nowLabel.textContent = "추가한 전환을 지웠습니다";
+      if (old) pushUndo("추가한 전환 지우기", () => addCutAt(old.start_sec, old.kind));
+      return true;
     } catch (err) {
       nowLabel.textContent = `지우기 실패: ${err.message}`;
+      return false;
     }
   }
 
-  // d · Delete: 재생 위치 가까이(0.5초) 추가한 전환이 있으면 그것을, 아니면 고른 컷의 시작 전환을 지운다(전환 아님)
+  // 대사 탭 ⌫ · Delete · d: 고른 대사를 지운다 (ASR 대사는 지움 표시를 켜고 끔, 사람이 추가한 대사는 지움)
+  function deleteFocused() {
+    const it = sel >= 0 ? items(cuts[sel])[fi] : null;
+    if (!it || it.kind !== "line") { nowLabel.textContent = "지울 대사를 먼저 누르거나 ↑ ↓ 로 고르세요"; return; }
+    const ln = it.ln;
+    if (ln.added) return removeAddedLine(ln);
+    saveLine(ln, { action: "remove", removed: ln.removed ? "0" : "1" }, { removed: !ln.removed })
+      .then((ok) => { if (ok) nowLabel.textContent = `${ln.removed ? "대사를 지웠습니다" : "대사를 되살렸습니다"} (⌘Z 되돌리기)`; });
+  }
+
+  // 컷 탭 ⌫ · d · Delete: 재생 위치 가까이(0.5초) 추가한 전환이 있으면 그것을, 아니면 고른 컷의 시작 전환을 지운다(전환 아님)
   function deleteHere() {
     const near = added.filter((ad) => Math.abs(ad.start_sec - now) <= 0.5)
       .sort((x, y) => Math.abs(x.start_sec - now) - Math.abs(y.start_sec - now))[0];
@@ -958,5 +1482,5 @@
   renderAdded();
   renderTimeline();
   update();
-  if (lines.length) step(1);   // 처음엔 대사가 있는 첫 컷
+  if (cuts.length) step(1);   // 처음엔 첫 컷
 })();

@@ -143,7 +143,7 @@ class GenreTabsTest(SimpleTestCase):
             r = self.client.get("/videos/2/?tab=cuts")
         self.assertEqual(r.context["tab"], "review")
         self.assertEqual(r.context["cuts"]["lines"][0]["verdict"], "pass")  # 예전 O 는 통과
-        self.assertEqual(r.context["line_summary"], {"total": 1, "pass": 1, "fail": 0, "fixed": 0, "added": 0})
+        self.assertEqual(r.context["line_summary"], {"total": 1, "pass": 1, "fail": 0, "fixed": 0, "added": 0, "removed": 0})
         self.assertTrue(r.context["cuts"]["transitions"][0]["black"])
         self.assertEqual(r.context["cuts"]["segments"][1]["transition_in"], 1)
         self.assertContains(r, 'id="cut-apply"')
@@ -233,6 +233,23 @@ class GenreTabsTest(SimpleTestCase):
         with mock.patch("web.views.api.remove_added_line", return_value={"added_id": 5, "removed": True}):
             self.assertTrue(self.client.post("/videos/2/lines/added/5/", {"action": "remove"}).json()["removed"])
         r = self.client.post("/videos/2/lines/add/", {"text": "x"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_line_time_remove_merge_json(self, _):
+        """검수 탭 스크립트: 대사 시간 고치기 · 지움 표시 (13번) · 다음 대사와 합치기 (29번), 12-04."""
+        review = {"id": 3, "text": "안녕", "review": {"text": None, "verdict": None, "start_sec": 9.5, "end_sec": None, "removed": False}}
+        with mock.patch("web.views.api.review_line", return_value=review) as rv:
+            self.client.post("/videos/2/lines/3/review/", {"action": "time", "start_sec": "9.5", "end_sec": ""}, HTTP_ACCEPT="application/json")
+            rv.assert_called_once_with(2, 3, times={"start_sec": 9.5, "end_sec": None})  # 빈 값은 ASR 시간으로
+            rv.reset_mock()
+            self.client.post("/videos/2/lines/3/review/", {"action": "remove", "removed": "1"}, HTTP_ACCEPT="application/json")
+            rv.assert_called_once_with(2, 3, removed=True)
+        merged = {"line": {"id": 3, "text": "a", "review": {"text": "a b"}}, "merged": {"id": 4, "text": "b", "review": {"removed": True}}}
+        with mock.patch("web.views.api.merge_line", return_value=merged) as ml:
+            r = self.client.post("/videos/2/lines/3/review/", {"action": "merge"}, HTTP_ACCEPT="application/json")
+        ml.assert_called_once_with(2, 3)
+        self.assertEqual(r.json()["merged"], {"id": 4, "review": {"removed": True}})
+        r = self.client.post("/videos/2/lines/3/review/", {"action": "time", "start_sec": "x"}, HTTP_ACCEPT="application/json")
         self.assertEqual(r.status_code, 400)
 
     def test_old_characters_url_redirects(self, _):
