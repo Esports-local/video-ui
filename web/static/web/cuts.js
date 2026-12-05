@@ -359,7 +359,7 @@
       }
       if (d.s === undefined || (Math.abs(d.s - d.s0) < 0.005 && Math.abs(d.e - d.e0) < 0.005)) { renderStrip(); return; }
       const restore = d.ln.removed && !d.ln.added  // 지운 대사를 끌어 고치면 되살린다
-        ? saveLine(d.ln, { action: "remove", removed: "0" }, { removed: false }) : Promise.resolve(true);
+        ? setRemoved(d.ln, false) : Promise.resolve(true);
       restore.then((ok) => ok && saveLine(d.ln, { action: "time", start_sec: d.s, end_sec: d.e }, { start_sec: d.s, end_sec: d.e }))
         .then((ok) => { if (ok) nowLabel.textContent = `시간을 고쳤습니다 ${mmss(d.s)} ~ ${mmss(d.e)}`; });
     };
@@ -605,12 +605,18 @@
 
   // 한국어가 아닌 대사(일본어 등)는 번역(화면 자막)을 한국어 문장으로 보여 주고 고친다. 원문 오인식은 나중에 따로 (12-04)
   const translated = (ln) => !!ln.subtitle && ln.language && ln.language !== "ko";
+  const shownText = (ln) => ln.fixed || (translated(ln) ? ln.subtitle : ln.text);  // api reviews.shown_text 와 같은 규칙
+  // 앞 대사에 합쳐져 지운 대사인지: 앞 대사가 아직 이 대사 끝까지 덮을 때만 (되살린 뒤 따로 지우면 그냥 '지움')
+  const isMerged = (ln) => {
+    const a = ln.removed && ln.merged_into ? lines.find((x) => x.id === ln.merged_into) : null;  // lineById 는 아래에 정의
+    return !!a && !a.removed && a.end_sec >= ln.end_sec - 0.005;
+  };
   function lineHtml(ln, focus) {
     const tr = translated(ln);
-    const main = ln.fixed || (tr ? ln.subtitle : ln.text);
+    const main = shownText(ln);
     const origTag = tr ? `원문 (${esc(ln.language)})` : "ASR 원문";
     const tags = (ln.added ? '<span class="tag is-added">사람이 추가</span> ' : "")
-      + (ln.removed ? `<span class="tag is-removed">${ln.merged_into ? "앞 대사에 합침" : "지움"}</span><span class="dim small edit-only"> 눌러서 고치면 되살아남</span> ` : "")
+      + (ln.removed ? `<span class="tag is-removed">${isMerged(ln) ? "앞 대사에 합침" : "지움"}</span><span class="dim small edit-only"> 눌러서 고치면 되살아남</span> ` : "")
       + (!ln.added && (ln.start_sec !== ln.asr_start || ln.end_sec !== ln.asr_end) ? '<span class="tag is-moved">시간 고침</span> ' : "");
     const text = `<p class="line-src">${tags}${esc(main)}</p>`
       + (ln.fixed || tr ? `<div class="line-asr"><span class="tag">${origTag}</span><span>${esc(ln.text)}</span></div>` : "")
@@ -1012,9 +1018,9 @@
       renderSel(); renderTimeline(); showLineSummary();
       return false;
     }
-    if (ln.start_sec !== prev.start_sec) relayout(ln);  // 시간이 바뀌면 컷을 다시 나눈다
+    if (ln.start_sec !== prev.start_sec || ln.end_sec !== prev.end_sec) relayout(ln);  // 시간이 바뀌면 컷을 다시 나눈다 (가장 많이 겹치는 컷)
     renderSel(); renderTimeline(); showLineSummary();
-    if (!undoing) {
+    if (!undoing && !batching) {
       const top = undoStack[undoStack.length - 1];
       if (top && top.ln === ln && Date.now() - top.t < 1500) top.t = Date.now();
       else pushUndo(LINE_ACT[fields.action] || "대사 저장", () => restoreLine(ln, prev), ln);
@@ -1046,6 +1052,7 @@
   // ------------------------------------------------------------ 되돌리기 (⌘Z / Ctrl+Z, 수정 모드). 저장한 것을 거꾸로 다시 저장한다
   const undoStack = [];
   let undoing = false;
+  let batching = false;  // 여러 저장을 되돌리기 하나로 묶는 중 (setRemoved)
   function pushUndo(label, fn, ln = null) {
     if (undoing) return;
     undoStack.push({ label, fn, ln, t: Date.now() });
@@ -1079,15 +1086,51 @@
     fi = Math.max(0, items(cuts[sel]).findIndex((it) => it.ln === ln));
   }
 
-  // 문장 칸의 시간 → 저장 (바뀐 것만). 실패하면 false
-  async function saveTime(ln) {
+  // 문장 칸의 시간 칸 읽기 → {s, e} · 칸이 없으면 null · 잘못된 값이면 {error}.
+  // 저장 전에 먼저 읽는다 (저장할 때마다 편집 칸을 다시 그려서 고치던 값이 지워짐, 12-05 코드 리뷰)
+  function readTimes() {
     const box = lineList.querySelector(".edit-box");
-    if (!box) return true;
-    const val = (k) => Math.round(Number(box.querySelector(`[data-time="${k}"]`).value) * 1000) / 1000;
-    const s = val("start"), e = val("end");
-    if (!(s >= 0) || !(e > s)) { nowLabel.textContent = "끝 시간은 시작보다 뒤여야 합니다"; return false; }
-    if (Math.abs(s - ln.start_sec) < 0.005 && Math.abs(e - ln.end_sec) < 0.005) return true;
-    return saveLine(ln, { action: "time", start_sec: s, end_sec: e }, { start_sec: s, end_sec: e });
+    const inp = (k) => box && box.querySelector(`[data-time="${k}"]`);
+    if (!inp("start") || !inp("end")) return null;
+    const raw = { s: inp("start").value.trim(), e: inp("end").value.trim() };
+    if (!raw.s || !raw.e) return { error: "시작 · 끝 시간을 넣으세요" };  // Number("") 는 0 이라 0:00 으로 저장되던 것
+    const s = Math.round(Number(raw.s) * 1000) / 1000, e = Math.round(Number(raw.e) * 1000) / 1000;
+    if (!(s >= 0)) return { error: "시작 시간은 0 이상의 숫자입니다" };
+    if (!(e > s)) return { error: "끝 시간은 시작보다 뒤여야 합니다" };
+    return { s, e };
+  }
+
+  // 읽어 둔 시간 → 저장 (바뀐 것만). 실패하면 false
+  async function saveTime(ln, t) {
+    if (!t) return true;
+    if (Math.abs(t.s - ln.start_sec) < 0.005 && Math.abs(t.e - ln.end_sec) < 0.005) return true;
+    return saveLine(ln, { action: "time", start_sec: t.s, end_sec: t.e }, { start_sec: t.s, end_sec: t.e });
+  }
+
+  // 지움 표시 켜고 끄기. 앞 대사에 합쳐진 대사를 되살리면 앞 대사에 붙인 문장과 늘린 끝 시간도 되돌리고, 되돌리기(⌘Z)는 한 번에
+  async function setRemoved(ln, removed) {
+    const a = !removed && ln.merged_into ? lineById(ln.merged_into) : null;
+    if (!a || a.removed || !isMerged(ln)) return saveLine(ln, { action: "remove", removed: removed ? "1" : "0" }, { removed });
+    const snap = (x) => ({ verdict: x.verdict, fixed: x.fixed, text: x.text, human_speaker: x.human_speaker,
+      start_sec: x.start_sec, end_sec: x.end_sec, removed: x.removed, merged_into: x.merged_into });
+    const prevA = snap(a), prevB = snap(ln);
+    batching = true;
+    try {
+      if (!(await saveLine(ln, { action: "remove", removed: "0" }, { removed: false }))) return false;
+      const tail = ` ${shownText(ln)}`;
+      if (a.fixed && a.fixed.endsWith(tail)) {  // 합칠 때 붙인 문장 떼기
+        const base = a.fixed.slice(0, -tail.length);
+        const orig = translated(a) ? a.subtitle : a.text;
+        await saveLine(a, base === orig ? { action: "revert", asr_text: a.text } : { action: "save", text: base },
+          { fixed: base === orig ? null : base });
+      }
+      if (a.end_sec > ln.start_sec + 0.005 && a.end_sec > a.asr_end + 0.005)  // 합칠 때 늘린 끝 → ASR 끝
+        await saveLine(a, { action: "time", end_sec: "" }, { end_sec: a.asr_end });
+    } finally {
+      batching = false;
+    }
+    pushUndo("되살리기", async () => (await restoreLine(a, prevA)) && restoreLine(ln, prevB), ln);
+    return true;
   }
 
   async function mergeNext(ln) {
@@ -1259,9 +1302,11 @@
     const ta = lineList.querySelector(`textarea[data-text="${id}"]`);
     const text = ta ? ta.value.trim() : "";
     if (!ln || !text) return;
+    const times = readTimes();  // 저장하면 편집 칸을 다시 그리므로 먼저 읽는다
+    if (times && times.error) { nowLabel.textContent = times.error; return; }
     // 지운 대사를 고쳐 저장하면 되살린다 (12-05: 컷 경계가 애매해 지웠던 대사를 다시 고쳐 쓰기)
-    if (ln.removed && !(await saveLine(ln, { action: "remove", removed: "0" }, { removed: false }))) return;
-    if (!(await saveTime(ln))) return;  // 시간 먼저 (실패하면 문장도 저장 안 함)
+    if (ln.removed && !(await setRemoved(ln, false))) return;
+    if (!(await saveTime(ln, times))) return;  // 시간 먼저 (실패하면 문장도 저장 안 함)
     editingLine = null;
     if (ln.added) {  // 사람이 추가한 대사: 문장을 바로 고친다 (원문이 없음)
       if (text === ln.text) return saveLine(ln, { action: "verdict", verdict: "pass" }, { verdict: "pass" });
@@ -1327,7 +1372,7 @@
     if (e.target.closest("[data-remove-added]")) { removeAddedLine(ln); return; }
     if (e.target.closest("[data-remove]")) {
       fi = j;
-      saveLine(ln, { action: "remove", removed: ln.removed ? "0" : "1" }, { removed: !ln.removed });
+      setRemoved(ln, !ln.removed);
       return;
     }
     if (e.target.closest("[data-merge]")) { fi = j; mergeNext(ln); return; }
@@ -1414,7 +1459,7 @@
     if (!it || it.kind !== "line") { nowLabel.textContent = "지울 대사를 먼저 누르거나 ↑ ↓ 로 고르세요"; return; }
     const ln = it.ln;
     if (ln.added) return removeAddedLine(ln);
-    saveLine(ln, { action: "remove", removed: ln.removed ? "0" : "1" }, { removed: !ln.removed })
+    setRemoved(ln, !ln.removed)
       .then((ok) => { if (ok) nowLabel.textContent = `${ln.removed ? "대사를 지웠습니다" : "대사를 되살렸습니다"} (⌘Z 되돌리기)`; });
   }
 
